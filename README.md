@@ -1,5 +1,10 @@
 # persian-vod-tv
 
+[![GitHub Sponsors](https://img.shields.io/badge/sponsor-30363D?style=for-the-badge&logo=GitHub-Sponsors&logoColor=#EA4AAA)](https://github.com/sponsors/aliir74)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://www.buymeacoffee.com/aliir74)
+
+[فارسی](README.fa.md)
+
 Unofficial Samsung TV (Tizen) apps for Persian streaming services, for subscribers who live outside Iran.
 
 > **Disclaimer.** This project is not affiliated with, endorsed by or connected to Filimo, Sheyda or any
@@ -58,6 +63,14 @@ Sign in on the TV with the code it shows: filimo.com/activate for Filimo, sheyda
 
 Add `apps/<name>/` with a `config.xml` (a new `tizen:application` id) and an `index.html` that opens
 the service's TV site. If the service blocks foreign IPs for its API, it needs a gateway route like Filimo's.
+
+## Support This Project
+
+If you find this project useful, consider supporting its development:
+
+- Star this repo
+- Report bugs and submit PRs
+- [Sponsor on GitHub](https://github.com/sponsors/aliir74) or [Buy me a coffee](https://www.buymeacoffee.com/aliir74)
 
 ## License
 
