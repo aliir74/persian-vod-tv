@@ -1,0 +1,6 @@
+*.wgt
+.DS_Store
+.buildResult
+.tizen
+config.local.sh
+*.log

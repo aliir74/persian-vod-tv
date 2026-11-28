@@ -1,0 +1,191 @@
+// Gateway for the Filimo app. Serves Filimo's own TV web client (tv.filimo.com) on the LAN, and sends only
+// Filimo's API calls through an Iranian exit (xray HTTP inbound), because Filimo answers some of
+// them (the playback playlist) only to Iranian IPs. Video segments are not touched: the playlists
+// point at stream*.asset.filimo.com, which the TV fetches directly.
+//
+//   /            -> https://tv.filimo.com   (direct)
+//   /__w/<path>  -> https://www.filimo.com  (through the Iranian exit)
+//   /__a/<path>  -> https://api.filimo.com  (through the Iranian exit)
+//
+// Env: PORT (8090), IRAN_PROXY (an HTTP proxy whose exit is in Iran, default http://127.0.0.1:10809),
+// ALLOW (comma list of client IP prefixes, default 192.168.x.x and localhost), PREFERRED_HEIGHT (720).
+'use strict';
+const http = require('http');
+const https = require('https');
+const tls = require('tls');
+const zlib = require('zlib');
+
+const PORT = Number(process.env.PORT || 8090);
+const IRAN_PROXY = new URL(process.env.IRAN_PROXY || 'http://127.0.0.1:10809');
+const ALLOW = (process.env.ALLOW || '192.168.,127.,::1,::ffff:192.168.,::ffff:127.').split(',');
+
+const ROUTES = [
+  { prefix: '/__w', host: 'www.filimo.com', iran: true },
+  { prefix: '/__a', host: 'api.filimo.com', iran: true },
+  { prefix: '', host: 'tv.filimo.com', iran: false },
+];
+
+// Runs in the page before Filimo's code: any request it builds for www/api.filimo.com goes to
+// this gateway instead, whatever way the URL was assembled.
+const SHIM = `<script>(function(){
+var M=[[/^https?:\\/\\/(www\\.)?filimo\\.com/i,'/__w'],[/^https?:\\/\\/api\\.filimo\\.com/i,'/__a']];
+function fix(u){if(typeof u!=='string')return u;for(var i=0;i<M.length;i++){if(M[i][0].test(u))return u.replace(M[i][0],location.origin+M[i][1]);}return u;}
+var o=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){arguments[1]=fix(u);return o.apply(this,arguments);};
+if(window.fetch){var f=window.fetch;window.fetch=function(u,i){if(typeof u==='string')u=fix(u);else if(u&&u.url&&fix(u.url)!==u.url)u=new Request(fix(u.url),u);return f.call(this,u,i);};}
+})();</script>`;
+
+function iranTunnel(host, cb) {
+  const req = http.request({
+    host: IRAN_PROXY.hostname, port: IRAN_PROXY.port, method: 'CONNECT', path: `${host}:443`,
+    headers: { Host: `${host}:443` },
+  });
+  req.setTimeout(20000, () => req.destroy(new Error('proxy CONNECT timeout')));
+  req.on('connect', (res, socket) => {
+    if (res.statusCode !== 200) return cb(new Error(`proxy CONNECT ${res.statusCode}`));
+    cb(null, tls.connect({ socket, servername: host, ALPNProtocols: ['http/1.1'] }));
+  });
+  req.on('error', cb);
+  req.end();
+}
+
+// Links meant for a phone (activate page, app download) keep Filimo's real address.
+function rewriteText(body, origin) {
+  return body
+    .replace(/https?:\/\/(www\.)?filimo\.com(?!\/(?:activate|app)\b)(?=[\/"'?#\s]|$)/gi, `${origin}/__w`)
+    .replace(/https?:\\\/\\\/(www\.)?filimo\.com(?!\\\/(?:activate|app)\b)(?=\\\/|["'?#])/gi, `${origin.replace(/\//g, '\\/')}\\/__w`)
+    .replace(/https?:\/\/api\.filimo\.com/gi, `${origin}/__a`)
+    .replace(/https?:\\\/\\\/api\.filimo\.com/gi, `${origin.replace(/\//g, '\\/')}\\/__a`);
+}
+
+// Filimo's master playlist lists 360p first, and the TV's native HLS player stayed at 360p even
+// with 720p listed first (tested 2026-11-27). Video comes straight from Filimo's CDN to Canada at
+// about 4 Mbps, so serve only the 720p variant (1.5 Mbps); 1080p (3.8 Mbps) would buffer.
+// Env PREFERRED_HEIGHT picks another height; if it is missing, all variants stay, high to low.
+const PREFERRED_HEIGHT = Number(process.env.PREFERRED_HEIGHT || 720);
+function reorderMaster(body) {
+  if (!/#EXT-X-STREAM-INF/.test(body)) return body;
+  const lines = body.split(/\r?\n/);
+  const head = [];
+  const blocks = [];
+  let pending = [];
+  for (const line of lines) {
+    if (/^#EXT-X-STREAM-INF/.test(line)) { pending.push(line); continue; }
+    if (pending.some((l) => /^#EXT-X-STREAM-INF/.test(l)) && line && !line.startsWith('#')) {
+      pending.push(line); blocks.push(pending); pending = []; continue;
+    }
+    if (!blocks.length && !pending.length && !/^#\d+p$/.test(line)) { head.push(line); continue; }
+    if (line) pending.push(line);
+  }
+  if (!blocks.length) return body;
+  const height = (b) => Number((b.join('\n').match(/RESOLUTION=\d+x(\d+)/) || [])[1] || 0);
+  const rank = (b) => (height(b) === PREFERRED_HEIGHT ? 1e6 : height(b));
+  blocks.sort((x, y) => rank(y) - rank(x));
+  const keep = blocks.some((b) => height(b) === PREFERRED_HEIGHT) ? blocks.filter((b) => height(b) === PREFERRED_HEIGHT) : blocks;
+  return [...head, ...keep.flat(), ...pending].join('\n') + '\n';
+}
+
+// The watch reply offers HLS plus progressive MP4s (movie_src, moviePseudo.stream). The MP4 links
+// answer only Iranian IPs (400 from Canada), while HLS segments load from anywhere. The TV site's
+// player (chunk 6, video.js) plays only moviePseudo.stream: the 720p entry, else 480p, else the
+// first. So keep only HLS in movie_src and put the HLS master there as the "720p" entry.
+function preferHls(body) {
+  let j;
+  try { j = JSON.parse(body); } catch { return body; }
+  // The TV app gets a flat reply (fields under data); other callers get JSON:API (data.attributes).
+  const a = j && j.data && (j.data.attributes || j.data);
+  if (!a) return body;
+  const isHls = (s) => /mpegurl/i.test(s.type || '') || /\.m3u8/i.test(s.src || '');
+  if (Array.isArray(a.movie_src)) {
+    a.movie_src = a.movie_src.map((g) => (Array.isArray(g) && g.some(isHls) ? g.filter(isHls).map((s) => ({ ...s, default: true })) : g));
+  }
+  const hls = Array.isArray(a.movie_src) && a.movie_src.flat().find(isHls);
+  if (hls && a.moviePseudo && Array.isArray(a.moviePseudo.stream)) {
+    a.moviePseudo.stream = [{ src: hls.src, type: 'application/x-mpegURL', label: '720p', default: true }];
+  }
+  return JSON.stringify(j);
+}
+
+function unrewrite(s, origin) {
+  const pairs = [[`${origin}/__w`, 'https://www.filimo.com'], [`${origin}/__a`, 'https://api.filimo.com'], [origin, 'https://tv.filimo.com']];
+  for (const [from, to] of pairs) {
+    s = s.split(from).join(to).split(encodeURIComponent(from)).join(encodeURIComponent(to));
+  }
+  return s;
+}
+
+function fixSetCookie(v) {
+  return v.replace(/;\s*domain=[^;]*/gi, '').replace(/;\s*secure/gi, '')
+    .replace(/;\s*samesite=none/gi, '; SameSite=Lax');
+}
+
+function decode(buf, enc) {
+  if (enc === 'gzip') return zlib.gunzipSync(buf);
+  if (enc === 'br') return zlib.brotliDecompressSync(buf);
+  if (enc === 'deflate') return zlib.inflateSync(buf);
+  return buf;
+}
+
+const server = http.createServer((req, res) => {
+  const ip = req.socket.remoteAddress || '';
+  if (!ALLOW.some((p) => ip.startsWith(p))) { res.writeHead(403); return res.end('forbidden'); }
+  if (req.url === '/__health') { res.writeHead(200); return res.end('ok'); }
+
+  const route = ROUTES.find((r) => r.prefix && (req.url === r.prefix || req.url.startsWith(r.prefix + '/'))) || ROUTES[2];
+  const origin = `http://${req.headers.host}`;
+  // Filimo checks return/redirect URLs (SSO sign-in) against its own hosts, so outgoing URLs that
+  // name the gateway get Filimo's real addresses back, plain and URL-encoded.
+  const path = unrewrite(req.url.slice(route.prefix.length) || '/', origin);
+
+  const headers = { ...req.headers, host: route.host, 'accept-encoding': 'gzip, deflate, br' };
+  headers.origin && (headers.origin = 'https://tv.filimo.com');
+  headers.referer = 'https://tv.filimo.com/';
+  delete headers.connection;
+
+  const send = (err, socket) => {
+    if (err) { console.error(new Date().toISOString(), route.host, path, err.message); res.writeHead(502); return res.end('gateway: ' + err.message); }
+    const opts = { host: route.host, path, method: req.method, headers, servername: route.host };
+    if (socket) opts.createConnection = () => socket; else opts.agent = https.globalAgent;
+    const up = https.request(opts, (ur) => {
+      const h = { ...ur.headers };
+      delete h['strict-transport-security'];
+      delete h['content-security-policy'];
+      delete h['access-control-allow-origin'];
+      delete h['access-control-allow-credentials'];
+      if (h['set-cookie']) h['set-cookie'] = h['set-cookie'].map(fixSetCookie);
+      if (h.location) h.location = rewriteText(h.location, origin).replace(/^https?:\/\/tv\.filimo\.com/i, origin);
+      const type = String(h['content-type'] || '');
+      const textual = /text\/html|javascript|json|mpegurl|text\/plain/i.test(type);
+      if (!textual) { res.writeHead(ur.statusCode, h); return ur.pipe(res); }
+      const chunks = [];
+      ur.on('data', (c) => chunks.push(c));
+      ur.on('end', () => {
+        let body;
+        try { body = decode(Buffer.concat(chunks), h['content-encoding']).toString('utf8'); }
+        catch (e) { res.writeHead(502); return res.end('gateway: decode ' + e.message); }
+        body = rewriteText(body, origin);
+        if (/mpegurl/i.test(type) || /\.m3u8/i.test(path)) body = reorderMaster(body);
+        if (/\/partner\/TV\/watch\//i.test(path)) {
+          const before = body.length;
+          body = preferHls(body);
+          console.log(new Date().toISOString(), req.method, path, 'watch', before, '->', body.length, type);
+        }
+        if (/text\/html/i.test(type)) body = body.replace(/<head[^>]*>/i, (m) => m + SHIM);
+        delete h['content-encoding'];
+        delete h['transfer-encoding'];
+        h['content-length'] = Buffer.byteLength(body);
+        res.writeHead(ur.statusCode, h);
+        res.end(body);
+      });
+    });
+    up.setTimeout(30000, () => up.destroy(new Error('upstream timeout')));
+    up.on('error', (e) => { if (!res.headersSent) { res.writeHead(502); res.end('gateway: ' + e.message); } });
+    req.pipe(up);
+  };
+
+  if (route.iran) iranTunnel(route.host, send); else send(null, null);
+});
+
+module.exports = { reorderMaster, preferHls, rewriteText, unrewrite };
+if (require.main === module) {
+  server.listen(PORT, '0.0.0.0', () => console.log(`filimo gateway on :${PORT}, Iran exit ${IRAN_PROXY.href}`));
+}

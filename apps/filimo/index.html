@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>فیلیمو</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #141414; color: #eee; font-family: sans-serif; }
+  body { display: flex; align-items: center; justify-content: center; text-align: center; }
+  h1 { font-size: 48px; margin: 0 0 24px; color: #fdb913; }
+  p { font-size: 30px; margin: 8px 0; color: #bbb; }
+  code { direction: ltr; unicode-bidi: embed; color: #eee; }
+</style>
+</head>
+<body>
+<div id="msg"><h1>فیلیمو</h1><p>در حال اتصال…</p></div>
+<script>
+// Opens Filimo's TV site through the gateway (gateway/server.js) on a computer on the same network,
+// which sends Filimo's API calls through an Iranian exit. Only this app uses it.
+var GATEWAY = '__GATEWAY__'; // filled in by scripts/tv.sh from GATEWAY
+
+try {
+  ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaRewind', 'MediaFastForward']
+    .forEach(function (k) { tizen.tvinputdevice.registerKey(k); });
+} catch (e) { /* not on a TV */ }
+
+document.addEventListener('keydown', function (e) {
+  if (e.keyCode === 10009) { try { tizen.application.getCurrentApplication().exit(); } catch (x) {} }
+  if (e.keyCode === 13) start();
+});
+
+function fail() {
+  document.getElementById('msg').innerHTML =
+    '<h1>فیلیمو</h1><p>به سرور واسط وصل نشد.</p>' +
+    '<p>سرور واسط باید روشن و روی همین شبکه باشد: <code>' + GATEWAY + '</code></p>' +
+    '<p>برای تلاش دوباره، OK را بزنید.</p>';
+}
+
+function start() {
+  var x = new XMLHttpRequest();
+  x.open('GET', GATEWAY + '/__health');
+  x.timeout = 5000;
+  x.onload = function () { if (x.status === 200) location.replace(GATEWAY + '/fa'); else fail(); };
+  x.onerror = x.ontimeout = fail;
+  x.send();
+}
+start();
+</script>
+</body>
+</html>
