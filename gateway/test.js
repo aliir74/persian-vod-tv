@@ -131,4 +131,5 @@ const call = (site, url, ip = '127.0.0.1', method = 'GET', body = '') => {
   assert.strictEqual(launcherAction({ navType: 'back_forward', persisted: false }), 'exit');
   assert.strictEqual(launcherAction({ navType: 'navigate', persisted: true }), 'exit');
 }
+require('./tvfix.test');
 console.log('gateway tests: ok');

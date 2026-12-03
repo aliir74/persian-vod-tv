@@ -110,14 +110,14 @@ The gateway (`gateway/server.js`) becomes a two-site proxy in one process: Filim
 
 ### Task 2.1: Key map and Back decision
 **Files:** Modify: `gateway/tvfix.js`, `gateway/test.js`; Create: `gateway/tvfix.test.js`
-- [ ] Red: assert `KEYS` (the twelve codes above by name: Back, Enter, four arrows, six media keys), `isHome(site, pathname, search)` and `keyAction(keyCode, state)` where `state = { site, pathname, search, overlayOpen, hasVideo, paused, fixFocus }`:
+- [x] Red: assert `KEYS` (the twelve codes above by name: Back, Enter, four arrows, six media keys), `isHome(site, pathname, search)` and `keyAction(keyCode, state)` where `state = { site, pathname, search, overlayOpen, hasVideo, paused, fixFocus }`:
   - `isHome('filimo', '/fa', '')` true; `'/fa/'` true; `('filimo', '/fa', '?q=1')` false; `('filimo', '/fa/details/abc', '')` false; `('sheyda', '/', '')` true; `('sheyda', '/watch-list', '')` false.
   - Back `10009`: `overlayOpen` gives `{ do: 'close-overlay' }`; else home gives `{ do: 'exit' }`; else `{ do: 'back' }`.
   - Media keys with `hasVideo: true`: `10252` gives `play` when `paused`, else `pause`; `415` gives `play`; `19` gives `pause`; `413` gives `stop`; `412` gives `{ do: 'seek', delta: -10 }`; `417` gives `{ do: 'seek', delta: 10 }`. With `hasVideo: false` all six give `{ do: 'swallow' }`.
   - Arrows `37/38/39/40`: with `fixFocus: true` give `{ do: 'move', dir: 'left'|'up'|'right'|'down' }`; with `fixFocus: false` give `{ do: 'defer', dir }`. Enter `13`: `fixFocus: true` gives `{ do: 'click' }`, else `null`. Any other code gives `null`.
-- [ ] Green: implement `KEYS`, `HOME = { filimo: /^\/[a-z]{2}\/?$/, sheyda: /^\/?$/ }`, `isHome`, `keyAction`.
-- [ ] Verify: `node gateway/test.js` prints `gateway tests: ok`.
-- [ ] Commit: `feat(tvfix): key map and Back decision`
+- [x] Green: implement `KEYS`, `HOME = { filimo: /^\/[a-z]{2}\/?$/, sheyda: /^\/?$/ }`, `isHome`, `keyAction`.
+- [x] Verify: `node gateway/test.js` prints `gateway tests: ok`.
+- [x] Commit: `feat(tvfix): key map and Back decision`
 
 ### Task 2.2: Media commands and exit plan
 **Files:** Modify: `gateway/tvfix.js`, `gateway/tvfix.test.js`
