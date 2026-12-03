@@ -1,7 +1,7 @@
 // node gateway/test.js
 'use strict';
 const assert = require('assert');
-const { reorderMaster, preferHls, rewriteText, unrewrite } = require('./server');
+const { reorderMaster, preferHls, rewriteText, unrewrite, SITES, routeFor, sheydaRewrite, sheydaUnrewrite } = require('./server');
 
 const master = [
   '#EXTM3U', '#360p', '#EXT-X-STREAM-INF:BANDWIDTH=461101,RESOLUTION=640x360,NAME=360p', 'https://s/360.m3u8',
@@ -35,4 +35,29 @@ assert.strictEqual(rewriteText('"https://www.filimo.com/api/x"', o), `"${o}/__w/
 assert.strictEqual(rewriteText('https://filimo.com/activate', o), 'https://filimo.com/activate', 'phone links keep the real host');
 assert.strictEqual(rewriteText('https://stream1.asset.filimo.com/v.ts', o), 'https://stream1.asset.filimo.com/v.ts', 'CDN untouched');
 assert.strictEqual(unrewrite(`/sso?return=${encodeURIComponent(o + '/fa/signin')}`, o), `/sso?return=${encodeURIComponent('https://tv.filimo.com/fa/signin')}`);
+// Sheyda: per-site table, routes and rewrites
+{
+  const o = 'http://192.168.0.10:8091';
+  const eo = o.replace(/\//g, '\\/');
+  assert.strictEqual(SITES.filimo.port, 8090);
+  assert.strictEqual(SITES.sheyda.port, 8091);
+  assert.strictEqual(SITES.sheyda.home, 'tv.sheyda.tv');
+  for (const sub of ['api', 'mikasa', 'accounts', 'playpal', 'gaze', 'analytics', 'support']) {
+    assert.strictEqual(routeFor(SITES.sheyda, `/__s/${sub}/query`).host, `${sub}.sheyda.tv`, `route ${sub}`);
+  }
+  assert.strictEqual(routeFor(SITES.sheyda, '/watch-list').host, 'tv.sheyda.tv');
+  assert.strictEqual(routeFor(SITES.sheyda, '/__s/evil/x').host, 'tv.sheyda.tv', 'unknown subdomain is not proxied');
+  assert.strictEqual(routeFor(SITES.filimo, '/__a/x').host, 'api.filimo.com');
+  assert.strictEqual(routeFor(SITES.filimo, '/__a/x').iran, true);
+  assert.ok(SITES.sheyda.routes.every((r) => r.iran === false), 'Sheyda never uses the Iran exit');
+  assert.strictEqual(sheydaRewrite('"https://api.sheyda.tv/query"', o), `"${o}/__s/api/query"`);
+  assert.strictEqual(sheydaRewrite('"https:\\/\\/mikasa.sheyda.tv\\/graphql"', o), `"${eo}\\/__s\\/mikasa\\/graphql"`);
+  for (const keep of ['https://www.sheyda.tv/download', 'https://static-s.sheyda.tv/site-assets/logo.svg', 'https://sheyda.tv/atv']) {
+    assert.strictEqual(sheydaRewrite(keep, o), keep, `${keep} stays`);
+  }
+  assert.strictEqual(sheydaRewrite('"https://tv.sheyda.tv/x"', o), `"${o}/x"`);
+  assert.strictEqual(sheydaRewrite('"https:\\/\\/tv.sheyda.tv\\/x"', o), `"${eo}\\/x"`);
+  assert.strictEqual(sheydaUnrewrite('/x?r=' + encodeURIComponent(o + '/a'), o), '/x?r=' + encodeURIComponent('https://tv.sheyda.tv/a'));
+  assert.strictEqual(sheydaUnrewrite(o + '/__s/api/x', o), 'https://api.sheyda.tv/x');
+}
 console.log('gateway tests: ok');

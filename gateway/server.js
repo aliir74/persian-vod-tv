@@ -16,6 +16,7 @@ const tls = require('tls');
 const zlib = require('zlib');
 
 const PORT = Number(process.env.PORT || 8090);
+const SHEYDA_PORT = Number(process.env.SHEYDA_PORT || 8091);
 const IRAN_PROXY = new URL(process.env.IRAN_PROXY || 'http://127.0.0.1:10809');
 const ALLOW = (process.env.ALLOW || '192.168.,127.,::1,::ffff:192.168.,::ffff:127.').split(',');
 
@@ -24,6 +25,19 @@ const ROUTES = [
   { prefix: '/__a', host: 'api.filimo.com', iran: true },
   { prefix: '', host: 'tv.filimo.com', iran: false },
 ];
+
+// Sheyda's API hosts accept browser calls only from https://tv.sheyda.tv, so the page calls them
+// on its own gateway origin under /__s/<sub>. Nothing of Sheyda goes through the Iranian exit.
+const SHEYDA_SUBS = ['api', 'mikasa', 'accounts', 'playpal', 'gaze', 'analytics', 'support'];
+const SHEYDA_ROUTES = [
+  ...SHEYDA_SUBS.map((sub) => ({ prefix: `/__s/${sub}`, host: `${sub}.sheyda.tv`, iran: false })),
+  { prefix: '', host: 'tv.sheyda.tv', iran: false },
+];
+
+function routeFor(site, url) {
+  const routes = site.routes;
+  return routes.find((r) => r.prefix && (url === r.prefix || url.startsWith(r.prefix + '/'))) || routes[routes.length - 1];
+}
 
 // Runs in the page before Filimo's code: any request it builds for www/api.filimo.com goes to
 // this gateway instead, whatever way the URL was assembled.
@@ -113,6 +127,42 @@ function unrewrite(s, origin) {
   return s;
 }
 
+// Rewrites Sheyda's API hosts and its own absolute address in the site's HTML and JS, plain and
+// JSON-escaped. www.sheyda.tv (phone links), static-s.sheyda.tv (images) and sheyda.tv stay.
+const SHEYDA_HOSTS = [...SHEYDA_SUBS.map((sub) => [sub, `/__s/${sub}`]), ['tv', '']];
+function sheydaRewrite(body, origin) {
+  const esc = origin.replace(/\//g, '\\/');
+  for (const [sub, prefix] of SHEYDA_HOSTS) {
+    body = body
+      .replace(new RegExp(`https?://${sub}\\.sheyda\\.tv(?![\\w.-])`, 'gi'), origin + prefix)
+      .replace(new RegExp(`https?:\\\\/\\\\/${sub}\\.sheyda\\.tv(?![\\w.-])`, 'gi'), esc + prefix.replace(/\//g, '\\/'));
+  }
+  return body;
+}
+
+// The /__s/<sub> pairs go first, or the bare origin would turn them into tv.sheyda.tv/__s/...
+function sheydaUnrewrite(s, origin) {
+  const pairs = [...SHEYDA_SUBS.map((sub) => [`${origin}/__s/${sub}`, `https://${sub}.sheyda.tv`]), [origin, 'https://tv.sheyda.tv']];
+  for (const [from, to] of pairs) {
+    s = s.split(from).join(to).split(encodeURIComponent(from)).join(encodeURIComponent(to));
+  }
+  return s;
+}
+
+const SITES = {
+  filimo: {
+    name: 'filimo', port: PORT, home: 'tv.filimo.com', routes: ROUTES, media: true,
+    rewrite: (body, origin) => rewriteText(body, origin),
+    unrewrite: (s, origin) => unrewrite(s, origin),
+  },
+  sheyda: {
+    name: 'sheyda', port: SHEYDA_PORT, home: 'tv.sheyda.tv', routes: SHEYDA_ROUTES, media: false,
+    // API replies carry the video links, which must stay direct, so only the site's own files change.
+    rewrite: (body, origin, route) => (route.prefix === '' ? sheydaRewrite(body, origin) : body),
+    unrewrite: (s, origin) => sheydaUnrewrite(s, origin),
+  },
+};
+
 function fixSetCookie(v) {
   return v.replace(/;\s*domain=[^;]*/gi, '').replace(/;\s*secure/gi, '')
     .replace(/;\s*samesite=none/gi, '; SameSite=Lax');
@@ -130,7 +180,7 @@ const server = http.createServer((req, res) => {
   if (!ALLOW.some((p) => ip.startsWith(p))) { res.writeHead(403); return res.end('forbidden'); }
   if (req.url === '/__health') { res.writeHead(200); return res.end('ok'); }
 
-  const route = ROUTES.find((r) => r.prefix && (req.url === r.prefix || req.url.startsWith(r.prefix + '/'))) || ROUTES[2];
+  const route = routeFor(SITES.filimo, req.url);
   const origin = `http://${req.headers.host}`;
   // Filimo checks return/redirect URLs (SSO sign-in) against its own hosts, so outgoing URLs that
   // name the gateway get Filimo's real addresses back, plain and URL-encoded.
@@ -185,7 +235,7 @@ const server = http.createServer((req, res) => {
   if (route.iran) iranTunnel(route.host, send); else send(null, null);
 });
 
-module.exports = { reorderMaster, preferHls, rewriteText, unrewrite };
+module.exports = { reorderMaster, preferHls, rewriteText, unrewrite, SITES, routeFor, sheydaRewrite, sheydaUnrewrite };
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => console.log(`filimo gateway on :${PORT}, Iran exit ${IRAN_PROXY.href}`));
 }

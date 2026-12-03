@@ -21,19 +21,19 @@ The gateway (`gateway/server.js`) becomes a two-site proxy in one process: Filim
 
 ### Task 1.1: Per-site table and Sheyda routes
 **Files:** Modify: `gateway/server.js`, `gateway/test.js`
-- [ ] Red: in `gateway/test.js` import `SITES`, `routeFor`, `sheydaRewrite`, `sheydaUnrewrite` from `./server` and assert, with `o = 'http://192.168.0.10:8091'`:
+- [x] Red: in `gateway/test.js` import `SITES`, `routeFor`, `sheydaRewrite`, `sheydaUnrewrite` from `./server` and assert, with `o = 'http://192.168.0.10:8091'`:
   - `SITES.filimo.port === 8090`, `SITES.sheyda.port === 8091`, `SITES.sheyda.home === 'tv.sheyda.tv'`.
   - `routeFor(SITES.sheyda, '/__s/api/query').host === 'api.sheyda.tv'`, and the same for `mikasa`, `accounts`, `playpal`, `gaze`, `analytics`, `support`; `routeFor(SITES.sheyda, '/watch-list').host === 'tv.sheyda.tv'`; `routeFor(SITES.sheyda, '/__s/evil/x').host === 'tv.sheyda.tv'` (unknown subdomain is not proxied).
   - `routeFor(SITES.filimo, '/__a/x').host === 'api.filimo.com'` and `.iran === true`; every Sheyda route has `iran === false`.
   - `sheydaRewrite('"https://api.sheyda.tv/query"', o) === '"' + o + '/__s/api/query"'`; the JSON-escaped form `https:\/\/mikasa.sheyda.tv\/graphql` maps to the escaped gateway form; `https://www.sheyda.tv/download`, `https://static-s.sheyda.tv/site-assets/logo.svg` and `https://sheyda.tv/atv` stay unchanged.
   - `sheydaRewrite` also maps the site's own absolute host, plain and JSON-escaped: `'"https://tv.sheyda.tv/x"'` becomes `'"' + o + '/x"'` (`c453-<hash>.js` does `window.location.href = "https://tv.sheyda.tv" + path` after a token refresh, which would leave the gateway origin and drop tvfix and the localStorage tokens).
   - `sheydaUnrewrite('/x?r=' + encodeURIComponent(o + '/a'), o) === '/x?r=' + encodeURIComponent('https://tv.sheyda.tv/a')`, and `sheydaUnrewrite(o + '/__s/api/x', o) === 'https://api.sheyda.tv/x'` (replace the `/__s/<sub>` pairs before the bare origin).
-- [ ] First, before any code: `cp ~/Downloads/Coding/personal/persian-vod-tv/config.local.sh ./config.local.sh` (gitignored; Task 1.4 needs it) and commit this plan file (`docs(plans): fix TV apps remote and UI`), so later `git status` gates stay clean.
-- [ ] Green: in `gateway/server.js` add `SHEYDA_PORT = Number(process.env.SHEYDA_PORT || 8091)`, `SHEYDA_SUBS = ['api','mikasa','accounts','playpal','gaze','analytics','support']`, `SHEYDA_ROUTES` (one `{ prefix: '/__s/<sub>', host: '<sub>.sheyda.tv', iran: false }` per sub, then `{ prefix: '', host: 'tv.sheyda.tv', iran: false }`), `sheydaRewrite(body, origin)`, `sheydaUnrewrite(s, origin)`, and `routeFor(site, url)` (the existing `ROUTES.find(...)` logic, last route as default).
-- [ ] Add `const SITES = { filimo: {...}, sheyda: {...} }`. Each site: `name`, `port`, `home`, `routes`, `rewrite(body, origin, route)`, `unrewrite(s, origin)`, `media` (boolean). Filimo: `rewrite` calls the existing `rewriteText` for every route, `media: true`. Sheyda: `rewrite` calls `sheydaRewrite` only when `route.prefix === ''` (the site's own HTML and JS), returns the body untouched for `/__s/*` replies (API JSON carries the video links, which must stay direct), `media: false`.
-- [ ] Keep the exported signatures `reorderMaster`, `preferHls`, `rewriteText(body, origin)`, `unrewrite(s, origin)` exactly as they are; add the new names to `module.exports`.
-- [ ] Verify: `node gateway/test.js` prints `gateway tests: ok` and exits 0.
-- [ ] Commit: `feat(gateway): add per-site table and Sheyda routes`
+- [x] First, before any code: `cp ~/Downloads/Coding/personal/persian-vod-tv/config.local.sh ./config.local.sh` (gitignored; Task 1.4 needs it) and commit this plan file (`docs(plans): fix TV apps remote and UI`), so later `git status` gates stay clean.
+- [x] Green: in `gateway/server.js` add `SHEYDA_PORT = Number(process.env.SHEYDA_PORT || 8091)`, `SHEYDA_SUBS = ['api','mikasa','accounts','playpal','gaze','analytics','support']`, `SHEYDA_ROUTES` (one `{ prefix: '/__s/<sub>', host: '<sub>.sheyda.tv', iran: false }` per sub, then `{ prefix: '', host: 'tv.sheyda.tv', iran: false }`), `sheydaRewrite(body, origin)`, `sheydaUnrewrite(s, origin)`, and `routeFor(site, url)` (the existing `ROUTES.find(...)` logic, last route as default).
+- [x] Add `const SITES = { filimo: {...}, sheyda: {...} }`. Each site: `name`, `port`, `home`, `routes`, `rewrite(body, origin, route)`, `unrewrite(s, origin)`, `media` (boolean). Filimo: `rewrite` calls the existing `rewriteText` for every route, `media: true`. Sheyda: `rewrite` calls `sheydaRewrite` only when `route.prefix === ''` (the site's own HTML and JS), returns the body untouched for `/__s/*` replies (API JSON carries the video links, which must stay direct), `media: false`.
+- [x] Keep the exported signatures `reorderMaster`, `preferHls`, `rewriteText(body, origin)`, `unrewrite(s, origin)` exactly as they are; add the new names to `module.exports`.
+- [x] Verify: `node gateway/test.js` prints `gateway tests: ok` and exits 0.
+- [x] Commit: `feat(gateway): add per-site table and Sheyda routes`
 
 ### Task 1.2: Inject the shim and tvfix.js into every HTML page
 **Files:** Create: `gateway/tvfix.js` (stub), Modify: `gateway/server.js`, `gateway/test.js`
