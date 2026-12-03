@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Talk to the TV's web inspector (Chrome DevTools Protocol). Start the app in debug mode first:
 //   sdb -s <tv>:26101 shell 0 debug <appId>   (the TV then serves the inspector on <tv>:7011)
-// Usage: node scripts/tv-cdp.js accept            accept the "Fast RWI" dialog so loading starts
+// Usage: node scripts/tv-cdp.js navigate <url>     load a page (scripts/tv-open.sh uses it)
+//        node scripts/tv-cdp.js key <keyCode>      synthetic remote key (10009 Back, 13 Enter, 37-40)
 //        node scripts/tv-cdp.js eval '<js>'       print the JSON value
 //        node scripts/tv-cdp.js shot <file.png>   screenshot (the video plane may be black)
 // TV_DEBUG (host:port) from env, default <TV_IP>:7011. Needs Node 22+ (global WebSocket).
@@ -44,6 +45,11 @@ async function main() {
     if (r.error) console.log('error:', r.error.message);
     else if (r.result.exceptionDetails) console.log('exception:', r.result.exceptionDetails.text, r.result.result && r.result.result.description);
     else console.log(JSON.stringify(r.result.result.value));
+  } else if (cmd === 'navigate') {
+    // Page.navigate works even while the TV's native "Fast RWI" box waits for OK: the box is a TV
+    // layer, the page underneath is live, and navigating starts the real load and removes the box.
+    const r = await send('Page.navigate', { url: arg });
+    console.log(r.error ? 'error: ' + r.error.message : 'navigated');
   } else if (cmd === 'key') {
     // Synthetic key press (keyCode), e.g. 10009 Back, 13 Enter, 37-40 arrows, 415 Play, 19 Pause.
     // It reaches page listeners like a remote key, but cannot prove the app registered the key.
