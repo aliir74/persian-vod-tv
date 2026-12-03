@@ -2,7 +2,7 @@
 'use strict';
 const assert = require('assert');
 const vm = require('vm');
-const { reorderMaster, preferHls, rewriteText, unrewrite, SITES, routeFor, sheydaRewrite, sheydaUnrewrite, shimFor, injectHtml } = require('./server');
+const { reorderMaster, preferHls, rewriteText, unrewrite, SITES, routeFor, sheydaRewrite, sheydaUnrewrite, shimFor, injectHtml, handler } = require('./server');
 
 const master = [
   '#EXTM3U', '#360p', '#EXT-X-STREAM-INF:BANDWIDTH=461101,RESOLUTION=640x360,NAME=360p', 'https://s/360.m3u8',
@@ -98,5 +98,29 @@ assert.strictEqual(unrewrite(`/sso?return=${encodeURIComponent(o + '/fa/signin')
   const hdr = '<html><body><header class="x">h</header></body></html>';
   assert.strictEqual(injectHtml(hdr, SITES.sheyda), hdr, '<header> is not <head>');
   assert.ok(injectHtml('<head lang="fa">', SITES.sheyda).startsWith('<head lang="fa"><script>'), '<head attrs> matches');
+}
+// Per-site request handler: local endpoints
+const call = (site, url, ip = '127.0.0.1', method = 'GET', body = '') => {
+  const out = { status: 0, headers: {}, body: '' };
+  const req = { url, method, headers: { host: '127.0.0.1:8091' }, socket: { remoteAddress: ip } };
+  req.pipe = () => {};
+  req.on = (ev, fn) => { if (ev === 'data' && body) fn(Buffer.from(body)); if (ev === 'end') fn(); return req; };
+  const res = {
+    writeHead(s, h) { out.status = s; out.headers = h || {}; },
+    setHeader(k, v) { out.headers[k] = v; },
+    end(b) { out.body = b === undefined ? '' : String(b); },
+  };
+  handler(site)(req, res);
+  return out;
+};
+{
+  const h = call(SITES.sheyda, '/__health');
+  assert.strictEqual(h.status, 200);
+  assert.strictEqual(h.body, 'ok');
+  const t = call(SITES.sheyda, '/__tvfix.js');
+  assert.strictEqual(t.status, 200);
+  assert.match(t.headers['content-type'], /javascript/);
+  assert.strictEqual(call(SITES.filimo, '/__health').body, 'ok');
+  assert.strictEqual(call(SITES.sheyda, '/__health', '8.8.8.8').status, 403, 'outside the LAN is refused');
 }
 console.log('gateway tests: ok');

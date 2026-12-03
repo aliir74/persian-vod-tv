@@ -48,21 +48,21 @@ The gateway (`gateway/server.js`) becomes a two-site proxy in one process: Filim
 
 ### Task 1.3: Second listener and per-site request handling
 **Files:** Modify: `gateway/server.js`, `gateway/test.js`
-- [ ] Refactor the `http.createServer` callback into `handler(site)` that returns `(req, res)`. Replace each Filimo-only line with the site's field:
+- [x] Refactor the `http.createServer` callback into `handler(site)` that returns `(req, res)`. Replace each Filimo-only line with the site's field:
   - route lookup: `routeFor(site, req.url)`; path: `site.unrewrite(...)`.
   - upstream `origin` header: `'https://' + site.home`; `referer`: `'https://' + site.home + '/'`.
   - `location` header: `site.rewrite(h.location, origin, { prefix: '' })`, then replace the anchored `^https?://<site.home escaped>` with `origin` (keep today's anchored regex form).
   - body: `site.rewrite(body, origin, route)`; `reorderMaster` and `preferHls` only when `site.media`; HTML: `injectHtml(body, site)`.
   - also delete the upstream `x-frame-options` and `referrer-policy` reply headers (the second one lets Task 3.2 set its own).
-- [ ] In the `require.main === module` block start one server per site: `http.createServer(handler(SITES.filimo)).listen(SITES.filimo.port, '0.0.0.0')`, the same for Sheyda, and log both ports. Update the header comment of the file (routes for both sites, env `SHEYDA_PORT`).
-- [ ] Red/green: export `handler`; in `gateway/test.js` call `handler(SITES.sheyda)` with a fake `req` (`url: '/__health'`, `socket.remoteAddress: '127.0.0.1'`) and a fake `res`, assert status 200 and body `ok`; the same for `/__tvfix.js` (status 200, javascript content type); `remoteAddress: '8.8.8.8'` gives 403.
-- [ ] Verify (local, read-only against the vendors): run `PORT=18090 SHEYDA_PORT=18091 node gateway/server.js &`, then
+- [x] In the `require.main === module` block start one server per site: `http.createServer(handler(SITES.filimo)).listen(SITES.filimo.port, '0.0.0.0')`, the same for Sheyda, and log both ports. Update the header comment of the file (routes for both sites, env `SHEYDA_PORT`).
+- [x] Red/green: export `handler`; in `gateway/test.js` call `handler(SITES.sheyda)` with a fake `req` (`url: '/__health'`, `socket.remoteAddress: '127.0.0.1'`) and a fake `res`, assert status 200 and body `ok`; the same for `/__tvfix.js` (status 200, javascript content type); `remoteAddress: '8.8.8.8'` gives 403.
+- [x] Verify (local, read-only against the vendors): run `PORT=18090 SHEYDA_PORT=18091 node gateway/server.js &`, then
   - `curl -s http://127.0.0.1:18091/ | grep -c '__tvfix.js" data-site="sheyda"'` prints `1`.
   - `B=$(curl -s http://127.0.0.1:18091/ | grep -oE '/main-[a-f0-9]+\.js'); curl -s "http://127.0.0.1:18091$B" | grep -c 'https://api.sheyda.tv'` prints `0`, and `grep -c '127.0.0.1:18091/__s/api'` on the same body prints `1` or more.
   - `curl -s -X POST http://127.0.0.1:18091/__s/api/query -H 'content-type: application/json' -H 'x-source-p: 202316' --data '{"query":"query { getLiveChannels(page: 1) { status { statusCode } } }"}' | grep -c statusCode` prints `1` (Sheyda's own JSON reply, a 412 "no permission" error without a device id, which proves the route reaches `api.sheyda.tv`).
   - `curl -s http://127.0.0.1:18090/fa | grep -c 'data-site="filimo"'` prints `1`.
   - `node gateway/test.js` prints `gateway tests: ok`. Kill the local server afterwards.
-- [ ] Commit: `feat(gateway): serve Sheyda on its own port`
+- [x] Commit: `feat(gateway): serve Sheyda on its own port`
 
 ### Task 1.4: Shared launcher, Sheyda through the gateway, tv.sh
 **Files:** Create: `apps/launcher.js`, `scripts/gateways.sh`, Modify: `apps/filimo/index.html`, `apps/sheyda/index.html`, `apps/filimo/config.xml`, `apps/sheyda/config.xml`, `scripts/tv.sh`, `gateway/test.js`

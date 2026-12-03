@@ -1,14 +1,22 @@
-// Gateway for the Filimo app. Serves Filimo's own TV web client (tv.filimo.com) on the LAN, and sends only
-// Filimo's API calls through an Iranian exit (xray HTTP inbound), because Filimo answers some of
-// them (the playback playlist) only to Iranian IPs. Video segments are not touched: the playlists
-// point at stream*.asset.filimo.com, which the TV fetches directly.
+// Gateway for the Filimo and Sheyda TV apps. One process serves each vendor's own TV web client on
+// its own LAN port and injects gateway/tvfix.js (remote-key and focus fixes) into every HTML page.
 //
+// Filimo (PORT, 8090): sends only Filimo's API calls through an Iranian exit (xray HTTP inbound),
+// because Filimo answers some of them (the playback playlist) only to Iranian IPs.
 //   /            -> https://tv.filimo.com   (direct)
 //   /__w/<path>  -> https://www.filimo.com  (through the Iranian exit)
 //   /__a/<path>  -> https://api.filimo.com  (through the Iranian exit)
 //
-// Env: PORT (8090), IRAN_PROXY (an HTTP proxy whose exit is in Iran, default http://127.0.0.1:10809),
-// ALLOW (comma list of client IP prefixes, default 192.168.x.x and localhost), PREFERRED_HEIGHT (720).
+// Sheyda (SHEYDA_PORT, 8091): everything direct. Its API hosts accept browser calls only from their
+// own origin, so the page reaches them through this gateway.
+//   /                  -> https://tv.sheyda.tv
+//   /__s/<sub>/<path>  -> https://<sub>.sheyda.tv  (sub: api, mikasa, accounts, playpal, gaze, analytics, support)
+//
+// Video segments are never touched: the TV fetches them straight from each vendor's CDN.
+//
+// Env: PORT (8090), SHEYDA_PORT (8091), IRAN_PROXY (an HTTP proxy whose exit is in Iran, default
+// http://127.0.0.1:10809), ALLOW (comma list of client IP prefixes, default 192.168.x.x and
+// localhost), PREFERRED_HEIGHT (720).
 'use strict';
 const http = require('http');
 const https = require('https');
@@ -189,71 +197,83 @@ function decode(buf, enc) {
   return buf;
 }
 
-const server = http.createServer((req, res) => {
-  const ip = req.socket.remoteAddress || '';
-  if (!ALLOW.some((p) => ip.startsWith(p))) { res.writeHead(403); return res.end('forbidden'); }
-  if (req.url === '/__health') { res.writeHead(200); return res.end('ok'); }
-  if (req.url === '/__tvfix.js') {
-    res.writeHead(200, { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-cache' });
-    return res.end(TVFIX);
-  }
+const escapeRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-  const route = routeFor(SITES.filimo, req.url);
-  const origin = `http://${req.headers.host}`;
-  // Filimo checks return/redirect URLs (SSO sign-in) against its own hosts, so outgoing URLs that
-  // name the gateway get Filimo's real addresses back, plain and URL-encoded.
-  const path = unrewrite(req.url.slice(route.prefix.length) || '/', origin);
+function handler(site) {
+  const homeRe = new RegExp(`^https?://${escapeRe(site.home)}`, 'i');
+  return (req, res) => {
+    const ip = req.socket.remoteAddress || '';
+    if (!ALLOW.some((p) => ip.startsWith(p))) { res.writeHead(403); return res.end('forbidden'); }
+    if (req.url === '/__health') { res.writeHead(200); return res.end('ok'); }
+    if (req.url === '/__tvfix.js') {
+      res.writeHead(200, { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-cache' });
+      return res.end(TVFIX);
+    }
 
-  const headers = { ...req.headers, host: route.host, 'accept-encoding': 'gzip, deflate, br' };
-  headers.origin && (headers.origin = 'https://tv.filimo.com');
-  headers.referer = 'https://tv.filimo.com/';
-  delete headers.connection;
+    const route = routeFor(site, req.url);
+    const origin = `http://${req.headers.host}`;
+    // The vendors check return/redirect URLs (SSO sign-in) against their own hosts, so outgoing URLs
+    // that name the gateway get the real addresses back, plain and URL-encoded.
+    const path = site.unrewrite(req.url.slice(route.prefix.length) || '/', origin);
 
-  const send = (err, socket) => {
-    if (err) { console.error(new Date().toISOString(), route.host, path, err.message); res.writeHead(502); return res.end('gateway: ' + err.message); }
-    const opts = { host: route.host, path, method: req.method, headers, servername: route.host };
-    if (socket) opts.createConnection = () => socket; else opts.agent = https.globalAgent;
-    const up = https.request(opts, (ur) => {
-      const h = { ...ur.headers };
-      delete h['strict-transport-security'];
-      delete h['content-security-policy'];
-      delete h['access-control-allow-origin'];
-      delete h['access-control-allow-credentials'];
-      if (h['set-cookie']) h['set-cookie'] = h['set-cookie'].map(fixSetCookie);
-      if (h.location) h.location = rewriteText(h.location, origin).replace(/^https?:\/\/tv\.filimo\.com/i, origin);
-      const type = String(h['content-type'] || '');
-      const textual = /text\/html|javascript|json|mpegurl|text\/plain/i.test(type);
-      if (!textual) { res.writeHead(ur.statusCode, h); return ur.pipe(res); }
-      const chunks = [];
-      ur.on('data', (c) => chunks.push(c));
-      ur.on('end', () => {
-        let body;
-        try { body = decode(Buffer.concat(chunks), h['content-encoding']).toString('utf8'); }
-        catch (e) { res.writeHead(502); return res.end('gateway: decode ' + e.message); }
-        body = rewriteText(body, origin);
-        if (/mpegurl/i.test(type) || /\.m3u8/i.test(path)) body = reorderMaster(body);
-        if (/\/partner\/TV\/watch\//i.test(path)) {
-          const before = body.length;
-          body = preferHls(body);
-          console.log(new Date().toISOString(), req.method, path, 'watch', before, '->', body.length, type);
-        }
-        if (/text\/html/i.test(type)) body = injectHtml(body, SITES.filimo);
-        delete h['content-encoding'];
-        delete h['transfer-encoding'];
-        h['content-length'] = Buffer.byteLength(body);
-        res.writeHead(ur.statusCode, h);
-        res.end(body);
+    const headers = { ...req.headers, host: route.host, 'accept-encoding': 'gzip, deflate, br' };
+    headers.origin && (headers.origin = 'https://' + site.home);
+    headers.referer = 'https://' + site.home + '/';
+    delete headers.connection;
+
+    const send = (err, socket) => {
+      if (err) { console.error(new Date().toISOString(), route.host, path, err.message); res.writeHead(502); return res.end('gateway: ' + err.message); }
+      const opts = { host: route.host, path, method: req.method, headers, servername: route.host };
+      if (socket) opts.createConnection = () => socket; else opts.agent = https.globalAgent;
+      const up = https.request(opts, (ur) => {
+        const h = { ...ur.headers };
+        delete h['strict-transport-security'];
+        delete h['content-security-policy'];
+        delete h['access-control-allow-origin'];
+        delete h['access-control-allow-credentials'];
+        delete h['x-frame-options'];
+        delete h['referrer-policy'];
+        if (h['set-cookie']) h['set-cookie'] = h['set-cookie'].map(fixSetCookie);
+        if (h.location) h.location = site.rewrite(h.location, origin, { prefix: '' }).replace(homeRe, origin);
+        const type = String(h['content-type'] || '');
+        const textual = /text\/html|javascript|json|mpegurl|text\/plain/i.test(type);
+        if (!textual) { res.writeHead(ur.statusCode, h); return ur.pipe(res); }
+        const chunks = [];
+        ur.on('data', (c) => chunks.push(c));
+        ur.on('end', () => {
+          let body;
+          try { body = decode(Buffer.concat(chunks), h['content-encoding']).toString('utf8'); }
+          catch (e) { res.writeHead(502); return res.end('gateway: decode ' + e.message); }
+          body = site.rewrite(body, origin, route);
+          if (site.media) {
+            if (/mpegurl/i.test(type) || /\.m3u8/i.test(path)) body = reorderMaster(body);
+            if (/\/partner\/TV\/watch\//i.test(path)) {
+              const before = body.length;
+              body = preferHls(body);
+              console.log(new Date().toISOString(), req.method, path, 'watch', before, '->', body.length, type);
+            }
+          }
+          if (/text\/html/i.test(type)) body = injectHtml(body, site);
+          delete h['content-encoding'];
+          delete h['transfer-encoding'];
+          h['content-length'] = Buffer.byteLength(body);
+          res.writeHead(ur.statusCode, h);
+          res.end(body);
+        });
       });
-    });
-    up.setTimeout(30000, () => up.destroy(new Error('upstream timeout')));
-    up.on('error', (e) => { if (!res.headersSent) { res.writeHead(502); res.end('gateway: ' + e.message); } });
-    req.pipe(up);
+      up.setTimeout(30000, () => up.destroy(new Error('upstream timeout')));
+      up.on('error', (e) => { if (!res.headersSent) { res.writeHead(502); res.end('gateway: ' + e.message); } });
+      req.pipe(up);
+    };
+
+    if (route.iran) iranTunnel(route.host, send); else send(null, null);
   };
+}
 
-  if (route.iran) iranTunnel(route.host, send); else send(null, null);
-});
-
-module.exports = { reorderMaster, preferHls, rewriteText, unrewrite, SITES, routeFor, sheydaRewrite, sheydaUnrewrite, shimFor, injectHtml };
+module.exports = { reorderMaster, preferHls, rewriteText, unrewrite, SITES, routeFor, sheydaRewrite, sheydaUnrewrite, shimFor, injectHtml, handler };
 if (require.main === module) {
-  server.listen(PORT, '0.0.0.0', () => console.log(`filimo gateway on :${PORT}, Iran exit ${IRAN_PROXY.href}`));
+  http.createServer(handler(SITES.filimo)).listen(SITES.filimo.port, '0.0.0.0',
+    () => console.log(`filimo gateway on :${SITES.filimo.port}, Iran exit ${IRAN_PROXY.href}`));
+  http.createServer(handler(SITES.sheyda)).listen(SITES.sheyda.port, '0.0.0.0',
+    () => console.log(`sheyda gateway on :${SITES.sheyda.port}, direct`));
 }
