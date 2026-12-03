@@ -133,11 +133,11 @@ The gateway (`gateway/server.js`) becomes a two-site proxy in one process: Filim
 
 ### Task 2.3: Spatial pick and fallback decision
 **Files:** Modify: `gateway/tvfix.js`, `gateway/tvfix.test.js`
-- [ ] Red: `nextFocus(from, rects, dir)` takes rectangles `{ left, top, right, bottom }` and returns the index of the nearest rectangle whose centre lies strictly in direction `dir` from the centre of `from`, scoring `primaryDistance + 2 * crossAxisDistance`, or `-1`. Cases: a 2x2 grid in all four directions; nothing in that direction gives `-1`; a rectangle straight ahead beats a nearer diagonal one. The function is geometric, so RTL needs no special case.
-- [ ] Red: `shouldFallback({ classMutations, activeChanged, scrolled })` is true only when all three are falsy.
-- [ ] Green: implement both.
-- [ ] Verify: `node gateway/test.js` prints `gateway tests: ok`.
-- [ ] Commit: `feat(tvfix): spatial focus pick and fallback decision`
+- [x] Red: `nextFocus(from, rects, dir)` takes rectangles `{ left, top, right, bottom }` and returns the index of the nearest rectangle whose centre lies strictly in direction `dir` from the centre of `from`, scoring `primaryDistance + 2 * crossAxisDistance`, or `-1`. Cases: a 2x2 grid in all four directions; nothing in that direction gives `-1`; a rectangle straight ahead beats a nearer diagonal one. The function is geometric, so RTL needs no special case.
+- [x] Red: `shouldFallback({ classMutations, activeChanged, scrolled })` is true only when all three are falsy.
+- [x] Green: implement both.
+- [x] Verify: `node gateway/test.js` prints `gateway tests: ok`.
+- [x] Commit: `feat(tvfix): spatial focus pick and fallback decision`
 
 ### Task 2.4: install(): keys, focusables, focus ring
 **Files:** Modify: `gateway/tvfix.js`, `gateway/tvfix.test.js`

@@ -76,3 +76,26 @@ assert.strictEqual(T.seekTarget(50, 100, -10), 40);
 assert.deepStrictEqual(T.exitPlan({ hasTizen: true, navIndex: 2, historyLength: 5 }), [{ how: 'tizen' }, { how: 'history', delta: -3 }, { how: 'close' }]);
 assert.deepStrictEqual(T.exitPlan({ hasTizen: false, navIndex: 0, historyLength: 2 }), [{ how: 'history', delta: -1 }, { how: 'close' }]);
 assert.deepStrictEqual(T.exitPlan({ hasTizen: false, navIndex: undefined, historyLength: 4 }), [{ how: 'history', delta: -3 }, { how: 'close' }]);
+
+// Task 2.3: spatial pick and fallback decision
+{
+  const r = (left, top, right, bottom) => ({ left, top, right, bottom });
+  const grid = [r(0, 0, 10, 10), r(20, 0, 30, 10), r(0, 20, 10, 30), r(20, 20, 30, 30)];
+  assert.strictEqual(T.nextFocus(grid[0], grid, 'right'), 1);
+  assert.strictEqual(T.nextFocus(grid[0], grid, 'down'), 2);
+  assert.strictEqual(T.nextFocus(grid[3], grid, 'left'), 2);
+  assert.strictEqual(T.nextFocus(grid[3], grid, 'up'), 1);
+  assert.strictEqual(T.nextFocus(grid[1], grid, 'left'), 0);
+  assert.strictEqual(T.nextFocus(grid[2], grid, 'up'), 0);
+  assert.strictEqual(T.nextFocus(grid[0], grid, 'left'), -1, 'nothing to the left');
+  assert.strictEqual(T.nextFocus(grid[0], grid, 'up'), -1, 'nothing above');
+  assert.strictEqual(T.nextFocus(grid[0], [], 'right'), -1);
+  // straight ahead (distance 40) beats a nearer diagonal (15 + 2 * 15 = 45)
+  const ahead = [r(15, 15, 25, 25), r(40, 0, 50, 10)];
+  assert.strictEqual(T.nextFocus(r(0, 0, 10, 10), ahead, 'right'), 1);
+}
+assert.strictEqual(T.shouldFallback({ classMutations: 0, activeChanged: false, scrolled: false }), true);
+assert.strictEqual(T.shouldFallback({}), true);
+assert.strictEqual(T.shouldFallback({ classMutations: 2, activeChanged: false, scrolled: false }), false);
+assert.strictEqual(T.shouldFallback({ classMutations: 0, activeChanged: true, scrolled: false }), false);
+assert.strictEqual(T.shouldFallback({ classMutations: 0, activeChanged: false, scrolled: true }), false);

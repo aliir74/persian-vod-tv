@@ -67,9 +67,44 @@
     return plan;
   }
 
+  function centre(r) {
+    return { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
+  }
+
+  // Index of the nearest rectangle whose centre lies strictly in direction dir from the centre of
+  // from, scored primaryDistance + 2 * crossAxisDistance; -1 when none. Geometric, so RTL needs
+  // no special case.
+  function nextFocus(from, rects, dir) {
+    var c = centre(from);
+    var best = -1;
+    var bestScore = Infinity;
+    for (var i = 0; i < rects.length; i++) {
+      var p = centre(rects[i]);
+      var dx = p.x - c.x;
+      var dy = p.y - c.y;
+      var primary;
+      var cross;
+      if (dir === 'left') { primary = -dx; cross = dy; }
+      else if (dir === 'right') { primary = dx; cross = dy; }
+      else if (dir === 'up') { primary = -dy; cross = dx; }
+      else { primary = dy; cross = dx; }
+      if (!(primary > 0)) continue;
+      var score = primary + 2 * Math.abs(cross);
+      if (score < bestScore) { bestScore = score; best = i; }
+    }
+    return best;
+  }
+
+  // After an arrow key the site had its chance: no class change, no focus change and no scroll
+  // means its own navigation did nothing, so tvfix moves focus itself.
+  function shouldFallback(seen) {
+    return !seen.classMutations && !seen.activeChanged && !seen.scrolled;
+  }
+
   var api = {
     KEYS: KEYS, HOME: HOME, isHome: isHome, keyAction: keyAction,
-    seekTarget: seekTarget, applyMedia: applyMedia, exitPlan: exitPlan
+    seekTarget: seekTarget, applyMedia: applyMedia, exitPlan: exitPlan,
+    nextFocus: nextFocus, shouldFallback: shouldFallback
   };
 
   if (typeof module === 'object' && module.exports) {
