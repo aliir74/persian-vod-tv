@@ -114,6 +114,49 @@
     return !seen.classMutations && !seen.activeChanged && !seen.scrolled;
   }
 
+  var KEYBOARD = '.tvfix-search .keyControlWrapper ul.selectableRow';
+  var KEYBOARD_CSS = [
+    KEYBOARD + ' { display: grid; gap: 10px; width: 900px; margin: 14px auto 0; padding: 0; list-style: none; }',
+    KEYBOARD + ':nth-of-type(1) { grid-template-columns: repeat(11, 1fr); grid-auto-rows: 64px; direction: rtl; font-size: 32px; }',
+    KEYBOARD + ':nth-of-type(2), ' + KEYBOARD + ':nth-of-type(3) { grid-template-columns: repeat(10, 1fr); grid-auto-rows: 56px; direction: ltr; font-size: 26px; }',
+    KEYBOARD + ' li { display: block; margin: 0; padding: 0; }',
+    KEYBOARD + ' button { width: 100%; height: 100%; margin: 0; padding: 0; border-radius: 10px; background-color: #2c2c2c; color: #eee; display: flex; align-items: center; justify-content: center; }',
+    KEYBOARD + ' button span { font-size: inherit; color: inherit; }',
+    KEYBOARD + ' button.activeItem { background-color: #fdb913 !important; color: #111 !important; transform: scale(1.08); }',
+    KEYBOARD + ' .backSpaceButton, ' + KEYBOARD + ' .spaceButton { background-size: 40% !important; background-repeat: no-repeat !important; background-position: center !important; }'
+  ].join('\n') + '\n';
+
+  // Arrow inside the search keyboard. keys: the key elements; rowOf(key): its row element.
+  // 'moved' (ours), 'edge' (nothing that way, swallow), 'out' (Up above the top row or Down below
+  // the last: Filimo moves to the search box or results), null (active item is not a key).
+  function keyboardNav(doc, dir, keys, rowOf) {
+    var cur = doc.querySelector('.activeItem');
+    if (!cur || keys.indexOf(cur) < 0) return null;
+    var box = cur.getBoundingClientRect();
+    var mid = (box.top + box.bottom) / 2;
+    var others = keys.filter(function (k) {
+      if (k === cur) return false;
+      if (dir === 'up' || dir === 'down') return true;
+      var r = k.getBoundingClientRect(); // Left/Right never leave the line (T must not jump to غ)
+      return r.top < mid && r.bottom > mid;
+    });
+    var i = nextFocus(box, others.map(function (k) { return k.getBoundingClientRect(); }), dir);
+    if (i < 0) return dir === 'up' || dir === 'down' ? 'out' : 'edge';
+    var next = others[i];
+    var from = rowOf(cur);
+    var to = rowOf(next);
+    if (from === to) {
+      cur.classList.remove('activeItem', 'lastActive');
+    } else {
+      cur.classList.remove('activeItem');
+      from.classList.remove('activeRow');
+      to.classList.add('activeRow');
+      keys.forEach(function (k) { if (rowOf(k) === to) k.classList.remove('lastActive'); });
+    }
+    next.classList.add('activeItem', 'lastActive');
+    return 'moved';
+  }
+
   // Per-site selectors. Start values; Task 3.3 tunes them on the TV.
   var FOCUSABLE = '[role=button],[role=menuitem],[role=menuitemradio],[role=option],[role=tab],' +
     '.vjs-control,.vjs-menu-item,button,a[href],input,select,textarea';
@@ -130,10 +173,19 @@
       // keys set the value through React and still type.
       fixInputs: function (doc) {
         var box = doc.getElementById('searchInput');
+        // Scopes the keyboard CSS below to the search page.
+        var root = doc.documentElement;
+        if (root && root.classList) root.classList[box ? 'add' : 'remove']('tvfix-search');
         if (!box || box.readOnly) return;
         box.readOnly = true;
         if (doc.activeElement === box) box.blur();
       },
+      // Search keyboard, option A (Ali, 2026-12-02): Filimo lays its keys out as three long rows
+      // and, on this right-to-left page, shows A-Z and 0-9 backwards. KEYBOARD_CSS makes a centred
+      // grid; keyboardNav moves Filimo's own classes by position on screen.
+      keyboardNav: keyboardNav,
+      keyboardKeys: KEYBOARD + ' button.selectableItem',
+      css: KEYBOARD_CSS,
       focusable: FOCUSABLE,
       playButton: null
     },
@@ -337,6 +389,16 @@
     function onKeyDown(e) {
       var code = e.keyCode;
       if (code === KEYS.Back && fixFocus) leaveFixFocus();
+      if (adapter.keyboardNav && DIRS[code]) {
+        var keys = toArray(doc.querySelectorAll(adapter.keyboardKeys));
+        var res = adapter.keyboardNav(doc, DIRS[code], keys, function (k) { return k.closest('ul'); });
+        if (res === 'moved' || res === 'edge') {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          handled[code] = true;
+          return;
+        }
+      }
       var action = keyAction(code, readState());
       if (dbgOn) {
         // After dispatch, so defaultPrevented shows what the site did with the key.

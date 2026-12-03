@@ -113,6 +113,45 @@ assert.deepStrictEqual(T.exitPlan({ hasTizen: false, navIndex: undefined, histor
 }
 assert.strictEqual(T.shouldFallback({ classMutations: 0, activeChanged: false, scrolled: false }), true);
 assert.strictEqual(T.shouldFallback({}), true);
+// Filimo search keyboard, option A (Ali, 2026-12-02): keys sit in a grid, so arrows move by
+// position on screen, using Filimo's own classes (activeItem, activeRow, lastActive).
+{
+  const mk = () => {
+    const cls = (init) => { const set = new Set(init); return { add: (...c) => c.forEach((x) => set.add(x)), remove: (...c) => c.forEach((x) => set.delete(x)), contains: (c) => set.has(c), set }; };
+    // two rows: row p = keys at (0,0) (60,0) / (0,60); row e = key at (0,120)
+    const rows = [{ name: 'p', classList: cls([]) }, { name: 'e', classList: cls([]) }];
+    const key = (row, x, y, t) => ({ t, row, parentRow: rows[row], classList: cls([]), getBoundingClientRect: () => ({ left: x, top: y, right: x + 50, bottom: y + 50 }) });
+    const keys = [key(0, 60, 0, 'a'), key(0, 0, 0, 'b'), key(0, 60, 60, 'c'), key(1, 60, 120, 'd')];
+    rows[0].classList.add('activeRow');
+    keys[0].classList.add('activeItem', 'lastActive');
+    const doc = { querySelector: (sel) => (sel === '.activeItem' ? keys.find((k) => k.classList.contains('activeItem')) || null : null) };
+    return { rows, keys, doc };
+  };
+  const nav = T.ADAPTERS.filimo.keyboardNav;
+  const rowOf = (k) => k.parentRow;
+  let t = mk();
+  assert.strictEqual(nav(t.doc, 'left', t.keys, rowOf), 'moved');
+  assert.ok(t.keys[1].classList.contains('activeItem') && t.keys[1].classList.contains('lastActive'), 'left: next key on screen');
+  assert.ok(!t.keys[0].classList.contains('activeItem') && !t.keys[0].classList.contains('lastActive'), 'same row: old key fully cleared');
+  t = mk();
+  assert.strictEqual(nav(t.doc, 'down', t.keys, rowOf), 'moved');
+  assert.ok(t.keys[2].classList.contains('activeItem'), 'down: key below in the same row element');
+  t = mk(); nav(t.doc, 'down', t.keys, rowOf); assert.strictEqual(nav(t.doc, 'down', t.keys, rowOf), 'moved');
+  assert.ok(t.keys[3].classList.contains('activeItem'), 'down: into the next row element');
+  assert.ok(t.rows[1].classList.contains('activeRow') && !t.rows[0].classList.contains('activeRow'), 'activeRow follows');
+  assert.ok(t.keys[2].classList.contains('lastActive'), 'leaving a row keeps its lastActive, as Filimo does');
+  assert.strictEqual(nav(t.doc, 'down', t.keys, rowOf), 'out', 'below the last key: Filimo moves on to the results');
+  t = mk();
+  assert.strictEqual(nav(t.doc, 'up', t.keys, rowOf), 'out', 'above the top row: Filimo moves to the search box');
+  assert.strictEqual(nav(t.doc, 'right', t.keys, rowOf), 'edge', 'nothing to the right: swallowed, no wrap');
+  // Found on the TV: Right at the end of the English row jumped up to the Persian rows (T to غ).
+  t = mk(); nav(t.doc, 'down', t.keys, rowOf);
+  assert.strictEqual(nav(t.doc, 'left', t.keys, rowOf), 'edge', 'left/right stay on the same line');
+  assert.ok(t.keys[2].classList.contains('activeItem'), 'and focus stays put');
+  assert.strictEqual(nav({ querySelector: () => null }, 'left', t.keys, rowOf), null, 'no active key: not ours');
+  const other = mk(); other.keys[0].classList.remove('activeItem');
+  assert.strictEqual(nav(other.doc, 'left', other.keys, rowOf), null, 'active item outside the keyboard: not ours');
+}
 // Found on the TV (Filimo search, 2026-12-02): the focused search box opens the TV's system
 // keyboard over half the screen (viewport 1080 to 568), although Filimo draws its own letter keys
 // and sets inputMode none. A read-only box keeps the system keyboard shut; Filimo's keys still type.
@@ -239,7 +278,7 @@ const press = (calls, keyCode, type = 'keydown') => {
   const { win, calls } = fakeWin('/fa', false);
   T.install(win, 'filimo');
   const style = calls.appended.find((el) => el.tagName === 'style');
-  assert.ok(!/font-size/.test(style.textContent), 'Filimo text size untouched');
+  assert.ok(!/html\s*\{[^}]*font-size/.test(style.textContent), 'Filimo page text size untouched');
 }
 
 // Task 1.6: debug client (only when the gateway answers /__dbg/cmd)
