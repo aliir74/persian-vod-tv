@@ -123,4 +123,12 @@ const call = (site, url, ip = '127.0.0.1', method = 'GET', body = '') => {
   assert.strictEqual(call(SITES.filimo, '/__health').body, 'ok');
   assert.strictEqual(call(SITES.sheyda, '/__health', '8.8.8.8').status, 403, 'outside the LAN is refused');
 }
+// App launcher: start or exit, from how the page was reached
+{
+  const { launcherAction } = require('../apps/launcher.js');
+  assert.strictEqual(launcherAction({ navType: 'navigate', persisted: false }), 'start');
+  assert.strictEqual(launcherAction({ navType: 'reload', persisted: false }), 'start');
+  assert.strictEqual(launcherAction({ navType: 'back_forward', persisted: false }), 'exit');
+  assert.strictEqual(launcherAction({ navType: 'navigate', persisted: true }), 'exit');
+}
 console.log('gateway tests: ok');
