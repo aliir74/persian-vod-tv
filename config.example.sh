@@ -4,3 +4,5 @@ TV_IP=192.168.0.20             # the TV (Developer Mode on, host PC IP set to th
 GATEWAY=http://192.168.0.10:8090   # the computer running gateway/server.js; reserve its IP in the router
 GATEWAY_SSH=my-mac             # ssh host for scripts/deploy-gateway.sh (optional)
 GATEWAY_DIR=persian-vod-tv     # remote dir for the gateway (optional)
+GATEWAY_SHEYDA=http://192.168.0.10:8091   # optional; default is GATEWAY's host on port 8091
+GATEWAY_LABEL=local.persian-vod-tv.gateway   # LaunchAgent label on the gateway machine (optional)

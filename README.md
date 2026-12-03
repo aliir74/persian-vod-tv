@@ -21,20 +21,31 @@ browser apps use) full screen and maps the remote's media keys.
 | App | Service | Needs the gateway? | Status |
 |---|---|---|---|
 | `apps/filimo` | Filimo (tv.filimo.com) | Yes: the playback playlist is served only to Iranian IPs | Works, 720p |
-| `apps/sheyda` | Sheyda (tv.sheyda.tv) | No: everything answers from abroad | Works, up to 1080p (gear icon in the player) |
+| `apps/sheyda` | Sheyda (tv.sheyda.tv) | Yes: its API accepts browser calls only from its own origin, and the remote fixes are injected by the gateway | Works, up to 1080p (gear icon in the player) |
 
-## The gateway (Filimo only)
+## The gateway
+
+`gateway/server.js` runs on a computer on your home network. One process serves each service's TV
+site on its own port: Filimo on 8090, Sheyda on 8091.
 
 Filimo's API hands out a title's playlist only to Iranian IP addresses. The video itself streams from
-anywhere. So `gateway/server.js` runs on a computer on your home network and sends **only Filimo's API
-calls** through an HTTP proxy whose exit is in Iran. The TV's other apps, and the video stream, do not
-go through it.
+anywhere. So the gateway sends **only Filimo's API calls** through an HTTP proxy whose exit is in Iran
+(`IRAN_PROXY`). Sheyda goes direct: its API hosts accept browser calls only from Sheyda's own site, so
+the page calls them through the gateway's Sheyda port. The TV's other apps, and the video streams, do
+not go through it.
 
 ```
 TV app ──> gateway :8090 ──> tv.filimo.com                 (direct)
                        └──> www/api.filimo.com             (through IRAN_PROXY)
+TV app ──> gateway :8091 ──> tv.sheyda.tv and *.sheyda.tv API hosts (direct)
 TV video player ──────────> stream*.asset.filimo.com       (direct)
+                     video ──> Sheyda CDN (direct)
 ```
+
+The gateway also injects `gateway/tvfix.js` into every page of both sites. It fixes the Samsung
+remote: Back goes up one level and exits the app on the home screen, the media keys (play, pause,
+stop, rewind, fast-forward) drive the player, and the arrows can reach every player and menu
+control, with a visible focus ring.
 
 The gateway is plain Node.js with no dependencies. It rewrites Filimo's API addresses to itself,
 switches the TV player from MP4 links (Iran-only) to the HLS stream, and serves the 720p variant
@@ -55,9 +66,12 @@ node gateway/test.js                                        # tests
 2. On the TV, turn on Developer Mode (Apps, then type `12345`; on newer firmware, Apps > App Settings,
    then `12345`) and set the host PC IP to your computer.
 3. `cp config.example.sh config.local.sh` and fill it in.
-4. `scripts/tv.sh sheyda` or `scripts/tv.sh filimo` (Filimo needs `GATEWAY` set and the gateway running).
+4. `scripts/tv.sh sheyda` or `scripts/tv.sh filimo`. Both apps need `GATEWAY` set and the gateway
+   running (Sheyda uses the same host on port 8091; set `GATEWAY_SHEYDA` to change it).
 
 Sign in on the TV with the code it shows: filimo.com/activate for Filimo, sheyda.tv/atv for Sheyda.
+After upgrading from a version that opened Sheyda directly, sign in to Sheyda once more: the app now
+opens it through the gateway, which is a new site for the TV's storage.
 
 ## Adding a service
 

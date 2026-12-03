@@ -4,3 +4,4 @@
 .tizen
 config.local.sh
 *.log
+evidence/
