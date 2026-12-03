@@ -99,3 +99,91 @@ assert.strictEqual(T.shouldFallback({}), true);
 assert.strictEqual(T.shouldFallback({ classMutations: 2, activeChanged: false, scrolled: false }), false);
 assert.strictEqual(T.shouldFallback({ classMutations: 0, activeChanged: true, scrolled: false }), false);
 assert.strictEqual(T.shouldFallback({ classMutations: 0, activeChanged: false, scrolled: true }), false);
+
+// Task 2.4: install() with a fake browser window
+function fakeWin(pathname, withTizen) {
+  const calls = { listeners: [], timers: [], back: 0, go: [], exit: 0, registered: [], close: 0, appended: [] };
+  const doc = {
+    querySelectorAll: () => [],
+    querySelector: () => null,
+    getElementById: () => null,
+    createElement: (tag) => ({ tagName: tag, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } }),
+    head: { appendChild: (el) => calls.appended.push(el) },
+    documentElement: { contains: () => false },
+    body: null,
+    activeElement: null,
+  };
+  const win = {
+    document: doc,
+    addEventListener: (type, fn, capture) => calls.listeners.push({ type, fn, capture }),
+    history: { length: 2, back: () => { calls.back += 1; }, go: (d) => calls.go.push(d) },
+    getComputedStyle: () => ({ cursor: 'auto', display: 'block', visibility: 'visible' }),
+    MutationObserver: class { constructor(fn) { this.fn = fn; } observe() {} disconnect() {} takeRecords() { return []; } },
+    setTimeout: (fn, ms) => { calls.timers.push({ fn, ms }); return calls.timers.length; },
+    clearTimeout: () => {},
+    location: { pathname, search: '' },
+    innerWidth: 1920,
+    innerHeight: 1080,
+    scrollX: 0,
+    scrollY: 0,
+    close: () => { calls.close += 1; },
+  };
+  if (withTizen) {
+    win.tizen = {
+      tvinputdevice: { registerKey: (k) => calls.registered.push(k) },
+      application: { getCurrentApplication: () => ({ exit: () => { calls.exit += 1; } }) },
+    };
+  }
+  return { win, calls };
+}
+const press = (calls, keyCode, type = 'keydown') => {
+  const ev = { keyCode, prevented: 0, stopped: 0, preventDefault() { this.prevented += 1; }, stopImmediatePropagation() { this.stopped += 1; } };
+  calls.listeners.filter((l) => l.type === type).forEach((l) => l.fn(ev));
+  return ev;
+};
+{
+  const { win, calls } = fakeWin('/fa/details/x', false);
+  T.install(win, 'filimo');
+  const kd = calls.listeners.filter((l) => l.type === 'keydown');
+  const ku = calls.listeners.filter((l) => l.type === 'keyup');
+  assert.strictEqual(kd.length, 1, 'one keydown listener');
+  assert.strictEqual(ku.length, 1, 'one keyup listener');
+  assert.strictEqual(kd[0].capture, true, 'keydown in capture phase');
+  assert.strictEqual(ku[0].capture, true, 'keyup in capture phase');
+  const n = calls.listeners.length;
+  T.install(win, 'filimo');
+  assert.strictEqual(calls.listeners.length, n, 'second install adds nothing');
+  assert.strictEqual(typeof win.__tvfix, 'object');
+  assert.strictEqual(win.__tvfix.site, 'filimo');
+
+  const back = press(calls, 10009);
+  assert.strictEqual(calls.back, 1, 'Back off home goes back once');
+  assert.strictEqual(back.prevented, 1);
+  assert.strictEqual(back.stopped, 1);
+  const backUp = press(calls, 10009, 'keyup');
+  assert.strictEqual(backUp.stopped, 1, 'keyup of a handled key is swallowed');
+
+  const pause = press(calls, 19);
+  assert.strictEqual(pause.stopped, 1, 'MediaPause without video never reaches Filimo (19 is "up" there)');
+  const left = press(calls, 37);
+  assert.strictEqual(left.stopped, 0, 'arrows go to the site first');
+  assert.strictEqual(left.prevented, 0);
+  assert.strictEqual(calls.exit + calls.close + calls.go.length, 0);
+}
+{
+  const { win, calls } = fakeWin('/fa', true);
+  T.install(win, 'filimo');
+  assert.deepStrictEqual(calls.registered, ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaRewind', 'MediaFastForward']);
+  const ev = press(calls, 10009);
+  assert.strictEqual(calls.exit, 1, 'Back on home exits through tizen');
+  assert.strictEqual(calls.back, 0, 'and does not go back');
+  assert.strictEqual(ev.stopped, 1);
+}
+{
+  const { win, calls } = fakeWin('/', false);
+  T.install(win, 'sheyda');
+  const style = calls.appended.find((el) => el.tagName === 'style');
+  assert.ok(style && style.id === 'tvfix-style', 'focus ring style added');
+  assert.ok(/\[data-tvfix-focus\]\s*\{[^}]*outline: 4px solid #fff !important/.test(style.textContent), 'tvfix focus rule');
+  assert.ok(/(^|\})\s*:focus-visible\s*\{/.test(style.textContent), ':focus-visible is its own rule');
+}

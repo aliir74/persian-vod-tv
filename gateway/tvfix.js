@@ -101,13 +101,294 @@
     return !seen.classMutations && !seen.activeChanged && !seen.scrolled;
   }
 
+  // Per-site selectors. Start values; Task 3.3 tunes them on the TV.
+  var FOCUSABLE = '[role=button],[role=menuitem],[role=menuitemradio],[role=option],[role=tab],' +
+    '.vjs-control,.vjs-menu-item,button,a[href],input,select,textarea';
+  var ADAPTERS = {
+    filimo: {
+      overlay: ['.vjs-menu.vjs-lock-showing', '[role=dialog]', '[aria-modal=true]'],
+      closeOverlay: closeOverlayDefault,
+      siteFocus: '.activeItem, .active-item',
+      focusable: FOCUSABLE,
+      playButton: null
+    },
+    sheyda: {
+      overlay: ['[role=dialog]', '[aria-modal=true]'],
+      closeOverlay: closeOverlayDefault,
+      siteFocus: null,
+      focusable: FOCUSABLE,
+      playButton: null
+    }
+  };
+  var MEDIA_NAMES = ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaRewind', 'MediaFastForward'];
+  var VERSION = '0.2.0';
+  var DEFER_MS = 80;
+  var EXIT_STEP_MS = 500;
+  var MARK_DEBOUNCE_MS = 200;
+  var RING = 'outline: 4px solid #fff !important; outline-offset: 3px !important; ' +
+    'box-shadow: 0 0 0 8px rgba(0,0,0,.55) !important;';
+
+  // A video.js menu closes when its lock class goes; anything else gets an Escape key.
+  function closeOverlayDefault(el, win) {
+    if (!el) return;
+    if (el.classList && el.classList.contains('vjs-lock-showing')) { el.classList.remove('vjs-lock-showing'); return; }
+    try {
+      var target = win.document.activeElement || el;
+      target.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    } catch (e) { /* old engine */ }
+  }
+
+  function toArray(list) {
+    return Array.prototype.slice.call(list || []);
+  }
+
+  function install(win, site) {
+    if (win.__tvfix) return win.__tvfix;
+    var doc = win.document;
+    var adapter = ADAPTERS[site] || ADAPTERS.sheyda;
+    var fixFocus = false;
+    var focused = null;
+    var handled = {};
+    var scrolls = 0;
+    var markTimer = null;
+
+    function rectOf(el) {
+      return el.getBoundingClientRect();
+    }
+
+    function connected(el) {
+      return !!el && doc.documentElement.contains(el);
+    }
+
+    function visible(el) {
+      if (!el || !el.getBoundingClientRect) return false;
+      var r = rectOf(el);
+      if (!(r.width > 0 && r.height > 0)) return false;
+      if (r.right <= 0 || r.bottom <= 0 || r.left >= win.innerWidth || r.top >= win.innerHeight) return false;
+      var cs = win.getComputedStyle(el);
+      return cs.visibility !== 'hidden' && cs.display !== 'none';
+    }
+
+    function findOverlay() {
+      for (var i = 0; i < adapter.overlay.length; i++) {
+        var els = toArray(doc.querySelectorAll(adapter.overlay[i]));
+        for (var j = 0; j < els.length; j++) if (visible(els[j])) return els[j];
+      }
+      return null;
+    }
+
+    // The playing video: a connected <video> that covers at least half the viewport.
+    function findVideo() {
+      var vids = toArray(doc.querySelectorAll('video'));
+      var half = win.innerWidth * win.innerHeight / 2;
+      for (var i = 0; i < vids.length; i++) {
+        if (!connected(vids[i])) continue;
+        var r = rectOf(vids[i]);
+        var w = Math.min(r.right, win.innerWidth) - Math.max(r.left, 0);
+        var h = Math.min(r.bottom, win.innerHeight) - Math.max(r.top, 0);
+        if (w > 0 && h > 0 && w * h >= half) return vids[i];
+      }
+      return null;
+    }
+
+    function readState() {
+      var v = findVideo();
+      return {
+        site: site, pathname: win.location.pathname, search: win.location.search,
+        overlayOpen: !!findOverlay(), hasVideo: !!v, paused: v ? !!v.paused : false, fixFocus: fixFocus
+      };
+    }
+
+    function exitApp() {
+      var nav = win.navigation;
+      var plan = exitPlan({
+        hasTizen: !!(win.tizen && win.tizen.application),
+        navIndex: nav && nav.currentEntry ? nav.currentEntry.index : undefined,
+        historyLength: win.history.length
+      });
+      var i = 0;
+      // Each later attempt runs only if the page is still alive EXIT_STEP_MS after the one before.
+      function next() {
+        if (i >= plan.length) return;
+        var step = plan[i++];
+        try {
+          if (step.how === 'tizen') win.tizen.application.getCurrentApplication().exit();
+          else if (step.how === 'history') win.history.go(step.delta);
+          else win.close();
+        } catch (e) { /* try the next way */ }
+        win.setTimeout(next, EXIT_STEP_MS);
+      }
+      next();
+    }
+
+    function setFocus(el) {
+      if (focused && focused !== el && focused.removeAttribute) focused.removeAttribute('data-tvfix-focus');
+      el.setAttribute('data-tvfix-focus', '');
+      try { el.focus(); } catch (e) { /* not focusable */ }
+      if (el.scrollIntoView) { try { el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e2) { /* old engine */ } }
+      focused = el;
+      fixFocus = true;
+    }
+
+    function leaveFixFocus() {
+      if (focused && focused.removeAttribute) {
+        focused.removeAttribute('data-tvfix-focus');
+        try { focused.blur(); } catch (e) { /* gone */ }
+      }
+      focused = null;
+      fixFocus = false;
+    }
+
+    function viewportCentre() {
+      var x = win.innerWidth / 2;
+      var y = win.innerHeight / 2;
+      return { left: x, top: y, right: x, bottom: y };
+    }
+
+    // Where the site's own focus is: its highlight class, else tvfix's last element, else the centre.
+    function startRect() {
+      var el = adapter.siteFocus ? doc.querySelector(adapter.siteFocus) : null;
+      if (visible(el)) return rectOf(el);
+      if (connected(focused)) return rectOf(focused);
+      return viewportCentre();
+    }
+
+    function pick(from, dir) {
+      var els = toArray(doc.querySelectorAll(adapter.focusable + ',[tabindex="0"]')).filter(function (el) {
+        return !el.disabled && visible(el);
+      });
+      var i = nextFocus(from, els.map(rectOf), dir);
+      return i < 0 ? null : els[i];
+    }
+
+    // Arrow in site-focus mode: let the site act, then take over only if nothing changed.
+    function deferArrow(dir) {
+      var before = doc.activeElement;
+      var sx = win.scrollX;
+      var sy = win.scrollY;
+      var scrollsBefore = scrolls;
+      var classMutations = 0;
+      var mo = new win.MutationObserver(function (records) { classMutations += records.length; });
+      try { mo.observe(doc.documentElement, { attributes: true, attributeFilter: ['class'], subtree: true }); } catch (e) { /* no root */ }
+      win.setTimeout(function () {
+        if (mo.takeRecords) classMutations += mo.takeRecords().length;
+        mo.disconnect();
+        var seen = {
+          classMutations: classMutations,
+          activeChanged: doc.activeElement !== before,
+          scrolled: scrolls !== scrollsBefore || win.scrollX !== sx || win.scrollY !== sy
+        };
+        if (!shouldFallback(seen)) return;
+        var el = pick(startRect(), dir);
+        if (el) setFocus(el);
+      }, DEFER_MS);
+    }
+
+    function perform(action) {
+      var what = action.do;
+      if (what === 'close-overlay') return adapter.closeOverlay(findOverlay(), win);
+      if (what === 'exit') return exitApp();
+      if (what === 'back') return win.history.back();
+      if (what === 'click') { if (focused) focused.click(); return; }
+      if (what === 'play' || what === 'pause' || what === 'seek' || what === 'stop') {
+        var btn = adapter.playButton && (what === 'play' || what === 'pause') ? doc.querySelector(adapter.playButton) : null;
+        if (btn) return btn.click();
+        var v = findVideo();
+        if (v) applyMedia(v, action, function () { win.history.back(); });
+      }
+      // swallow: nothing to do
+    }
+
+    function onKeyDown(e) {
+      var code = e.keyCode;
+      if (code === KEYS.Back && fixFocus) leaveFixFocus();
+      var action = keyAction(code, readState());
+      if (!action) return;
+      if (action.do === 'defer') return deferArrow(action.dir);
+      if (action.do === 'move') {
+        var from = connected(focused) ? rectOf(focused) : startRect();
+        var el = pick(from, action.dir);
+        // Nothing further that way: hand focus back to the site and let it have this key.
+        if (!el) return leaveFixFocus();
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        handled[code] = true;
+        return setFocus(el);
+      }
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      handled[code] = true;
+      perform(action);
+    }
+
+    function onKeyUp(e) {
+      if (!handled[e.keyCode]) return;
+      delete handled[e.keyCode];
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+
+    // Make controls reachable: tabindex="0" on focusable matches, and on pointer-cursor elements
+    // inside the player or an open overlay. Elements that already carry a tabindex keep it
+    // (Filimo's on-screen pad uses -1 on purpose).
+    function markFocusables() {
+      markTimer = null;
+      var els = toArray(doc.querySelectorAll(adapter.focusable));
+      var v = findVideo();
+      var roots = [v && (v.closest ? v.closest('.video-js') || v.parentElement : v.parentElement), findOverlay()];
+      roots.forEach(function (root) {
+        if (!root) return;
+        toArray(root.querySelectorAll('*')).forEach(function (el) {
+          if (win.getComputedStyle(el).cursor === 'pointer') els.push(el);
+        });
+      });
+      els.forEach(function (el) {
+        if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '0');
+      });
+    }
+
+    function scheduleMark() {
+      if (markTimer === null) markTimer = win.setTimeout(markFocusables, MARK_DEBOUNCE_MS);
+    }
+
+    win.__tvfix = { site: site, version: VERSION, readState: readState, adapter: adapter };
+
+    if (win.tizen && win.tizen.tvinputdevice) {
+      MEDIA_NAMES.forEach(function (k) {
+        try { win.tizen.tvinputdevice.registerKey(k); } catch (e) { /* already registered */ }
+      });
+    }
+
+    // Capture phase on window, added from <head>: ahead of every site listener.
+    win.addEventListener('keydown', onKeyDown, true);
+    win.addEventListener('keyup', onKeyUp, true);
+    win.addEventListener('scroll', function () { scrolls += 1; }, true);
+
+    // Two rules: Chromium below 86 drops a combined rule whole, as it does not know :focus-visible.
+    var style = doc.createElement('style');
+    style.id = 'tvfix-style';
+    style.textContent = '[data-tvfix-focus] {' + RING + '}\n:focus-visible {' + RING + '}\n';
+    (doc.head || doc.documentElement).appendChild(style);
+
+    // document.body is null while this runs in <head>, so watch the root element.
+    try { new win.MutationObserver(scheduleMark).observe(doc.documentElement, { childList: true, subtree: true }); } catch (e) { /* no root */ }
+    scheduleMark();
+
+    return win.__tvfix;
+  }
+
   var api = {
     KEYS: KEYS, HOME: HOME, isHome: isHome, keyAction: keyAction,
     seekTarget: seekTarget, applyMedia: applyMedia, exitPlan: exitPlan,
-    nextFocus: nextFocus, shouldFallback: shouldFallback
+    nextFocus: nextFocus, shouldFallback: shouldFallback,
+    ADAPTERS: ADAPTERS, install: install
   };
 
   if (typeof module === 'object' && module.exports) {
     module.exports = api;
+  } else if (typeof window !== 'undefined') {
+    var me = document.currentScript;
+    var site = me && me.getAttribute('data-site');
+    if (site) install(window, site);
   }
 })();
