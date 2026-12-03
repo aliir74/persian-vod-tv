@@ -279,6 +279,7 @@ The gateway (`gateway/server.js`) becomes a two-site proxy in one process: Filim
 | Remote keys drive their existing player (grill R3) | Keeps their subtitle and quality menus |
 | Back on the site's home screen exits the app (grill R3) | Samsung guideline |
 | Layout and search fixes wait for an on-TV A/B/C round (grill) | Can't be decided without seeing the TV |
+| Sheyda fonts: option B, root 16px to 20px plus one-line side menu (Ali, 2026-12-02, picked from live TV screenshots); commit `6396f22` | Ali reported Sheyda text too small; Filimo layout still to check in Task 3.4 |
 | Validation nit kept open: main checkout's uncommitted `deploy-gateway.sh` comment wording is superseded by Task 1.5's header | Task 1.5 rewrites the header anyway |
 
 ---
