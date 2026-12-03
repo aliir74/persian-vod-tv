@@ -5,6 +5,20 @@
 **Created:** 2026-12-02
 **Execution:** Use `/execute-plan-md <path-to-this-file>` to run this plan task-by-task.
 
+## Status at PR (2026-12-02)
+
+The task boxes below predate Revisions 1 and 2 (inspector reached with `scripts/tv-open.sh`, `tv-key.js` unusable), so they are left as written. What is done and checked on the TV:
+
+- [x] Gateway serves Filimo (8090) and Sheyda (8091) and injects `tvfix.js` into both.
+- [x] Back: one level per press; on the home screen it exits the app (both apps).
+- [x] Filimo media keys drive its player; tvfix leaves Filimo's own player zones alone.
+- [x] Arrow fallback only in players and overlays, so it no longer fights either site's own navigation.
+- [x] Sheyda text at 125% with a one-line menu (option B).
+- [x] Filimo search: TV system keyboard kept shut; Filimo keyboard redrawn as a centred alphabet grid (option A).
+- [x] Hands-free TV access: `scripts/tv-open.sh` plus `scripts/tv-cdp.js`.
+- [x] `TVFIX_DEBUG` removed from the Home Mac gateway plist.
+- [ ] Sheyda player and media keys on the TV: waits for the Sheyda sign-in (SMS code to Ali's mom's phone).
+
 ---
 
 ## Architecture
