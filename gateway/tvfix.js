@@ -125,6 +125,15 @@
       // Filimo moves its own .active-item through every page and player zone; a second focus would
       // fight it (seen on the TV, 2026-12-02).
       fallback: false,
+      // The focused search box opens the TV's system keyboard over half the screen, though Filimo
+      // draws its own letter keys (seen on the TV, 2026-12-02). Read-only keeps it shut; Filimo's
+      // keys set the value through React and still type.
+      fixInputs: function (doc) {
+        var box = doc.getElementById('searchInput');
+        if (!box || box.readOnly) return;
+        box.readOnly = true;
+        if (doc.activeElement === box) box.blur();
+      },
       focusable: FOCUSABLE,
       playButton: null
     },
@@ -381,6 +390,7 @@
     }
 
     function scheduleMark() {
+      if (adapter.fixInputs) adapter.fixInputs(doc); // at once, before the keyboard can open
       if (markTimer === null) markTimer = win.setTimeout(markFocusables, MARK_DEBOUNCE_MS);
     }
 
@@ -474,6 +484,7 @@
     win.addEventListener('keydown', onKeyDown, true);
     win.addEventListener('keyup', onKeyUp, true);
     win.addEventListener('scroll', function () { scrolls += 1; }, true);
+    if (adapter.fixInputs) win.addEventListener('focusin', function () { adapter.fixInputs(doc); }, true);
 
     // Two rules: Chromium below 86 drops a combined rule whole, as it does not know :focus-visible.
     var style = doc.createElement('style');

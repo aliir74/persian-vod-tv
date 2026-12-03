@@ -113,6 +113,21 @@ assert.deepStrictEqual(T.exitPlan({ hasTizen: false, navIndex: undefined, histor
 }
 assert.strictEqual(T.shouldFallback({ classMutations: 0, activeChanged: false, scrolled: false }), true);
 assert.strictEqual(T.shouldFallback({}), true);
+// Found on the TV (Filimo search, 2026-12-02): the focused search box opens the TV's system
+// keyboard over half the screen (viewport 1080 to 568), although Filimo draws its own letter keys
+// and sets inputMode none. A read-only box keeps the system keyboard shut; Filimo's keys still type.
+{
+  let blurred = 0;
+  const input = { id: 'searchInput', readOnly: false, blur() { blurred += 1; } };
+  const doc = { getElementById: (id) => (id === 'searchInput' ? input : null), activeElement: input };
+  T.ADAPTERS.filimo.fixInputs(doc);
+  assert.strictEqual(input.readOnly, true, 'Filimo search box is read-only');
+  assert.strictEqual(blurred, 1, 'and loses focus so the keyboard closes');
+  T.ADAPTERS.filimo.fixInputs(doc);
+  assert.strictEqual(blurred, 1, 'second run changes nothing');
+  T.ADAPTERS.filimo.fixInputs({ getElementById: () => null, activeElement: null });
+  assert.strictEqual(T.ADAPTERS.sheyda.fixInputs, undefined, 'Sheyda has no text field');
+}
 // Found on the TV (Filimo player, 2026-12-02): the fallback stopped on the time labels, the
 // progress bar and the text span inside a button. Only things that do something on Enter count.
 const el = (className, tagName) => ({ className, tagName: tagName || 'DIV' });
