@@ -14,10 +14,13 @@ const http = require('http');
 const https = require('https');
 const tls = require('tls');
 const zlib = require('zlib');
+const fs = require('fs');
+const nodePath = require('path');
 
 const PORT = Number(process.env.PORT || 8090);
 const SHEYDA_PORT = Number(process.env.SHEYDA_PORT || 8091);
 const IRAN_PROXY = new URL(process.env.IRAN_PROXY || 'http://127.0.0.1:10809');
+const TVFIX = fs.readFileSync(nodePath.join(__dirname, 'tvfix.js'));
 const ALLOW = (process.env.ALLOW || '192.168.,127.,::1,::ffff:192.168.,::ffff:127.').split(',');
 
 const ROUTES = [
@@ -39,14 +42,18 @@ function routeFor(site, url) {
   return routes.find((r) => r.prefix && (url === r.prefix || url.startsWith(r.prefix + '/'))) || routes[routes.length - 1];
 }
 
-// Runs in the page before Filimo's code: any request it builds for www/api.filimo.com goes to
-// this gateway instead, whatever way the URL was assembled.
-const SHIM = `<script>(function(){
-var M=[[/^https?:\\/\\/(www\\.)?filimo\\.com/i,'/__w'],[/^https?:\\/\\/api\\.filimo\\.com/i,'/__a']];
+// Runs in the page before the site's code: any request it builds for a proxied host goes to this
+// gateway instead, whatever way the URL was assembled. pairs: [[regexSource, prefix], ...].
+// extra: optional code that runs inside the same script.
+function shimFor(pairs, extra) {
+  const m = pairs.map(([src, prefix]) => `[new RegExp(${JSON.stringify(src)},'i'),${JSON.stringify(prefix)}]`).join(',');
+  return `<script>(function(){
+var M=[${m}];
 function fix(u){if(typeof u!=='string')return u;for(var i=0;i<M.length;i++){if(M[i][0].test(u))return u.replace(M[i][0],location.origin+M[i][1]);}return u;}
 var o=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){arguments[1]=fix(u);return o.apply(this,arguments);};
 if(window.fetch){var f=window.fetch;window.fetch=function(u,i){if(typeof u==='string')u=fix(u);else if(u&&u.url&&fix(u.url)!==u.url)u=new Request(fix(u.url),u);return f.call(this,u,i);};}
-})();</script>`;
+${extra || ''}})();</script>`;
+}
 
 function iranTunnel(host, cb) {
   const req = http.request({
@@ -162,6 +169,13 @@ const SITES = {
     unrewrite: (s, origin) => sheydaUnrewrite(s, origin),
   },
 };
+SITES.filimo.shim = shimFor([['^https?:\\/\\/(www\\.)?filimo\\.com', '/__w'], ['^https?:\\/\\/api\\.filimo\\.com', '/__a']]);
+SITES.sheyda.shim = shimFor(SHEYDA_SUBS.map((sub) => [`^https?:\\/\\/${sub}\\.sheyda\\.tv`, `/__s/${sub}`]));
+
+// The shim and the shared remote-fix script go right after <head>, ahead of every site script.
+function injectHtml(html, site) {
+  return html.replace(/<head(\s[^>]*)?>/i, (m) => m + site.shim + `<script src="/__tvfix.js" data-site="${site.name}"></script>`);
+}
 
 function fixSetCookie(v) {
   return v.replace(/;\s*domain=[^;]*/gi, '').replace(/;\s*secure/gi, '')
@@ -179,6 +193,10 @@ const server = http.createServer((req, res) => {
   const ip = req.socket.remoteAddress || '';
   if (!ALLOW.some((p) => ip.startsWith(p))) { res.writeHead(403); return res.end('forbidden'); }
   if (req.url === '/__health') { res.writeHead(200); return res.end('ok'); }
+  if (req.url === '/__tvfix.js') {
+    res.writeHead(200, { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-cache' });
+    return res.end(TVFIX);
+  }
 
   const route = routeFor(SITES.filimo, req.url);
   const origin = `http://${req.headers.host}`;
@@ -219,7 +237,7 @@ const server = http.createServer((req, res) => {
           body = preferHls(body);
           console.log(new Date().toISOString(), req.method, path, 'watch', before, '->', body.length, type);
         }
-        if (/text\/html/i.test(type)) body = body.replace(/<head[^>]*>/i, (m) => m + SHIM);
+        if (/text\/html/i.test(type)) body = injectHtml(body, SITES.filimo);
         delete h['content-encoding'];
         delete h['transfer-encoding'];
         h['content-length'] = Buffer.byteLength(body);
@@ -235,7 +253,7 @@ const server = http.createServer((req, res) => {
   if (route.iran) iranTunnel(route.host, send); else send(null, null);
 });
 
-module.exports = { reorderMaster, preferHls, rewriteText, unrewrite, SITES, routeFor, sheydaRewrite, sheydaUnrewrite };
+module.exports = { reorderMaster, preferHls, rewriteText, unrewrite, SITES, routeFor, sheydaRewrite, sheydaUnrewrite, shimFor, injectHtml };
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => console.log(`filimo gateway on :${PORT}, Iran exit ${IRAN_PROXY.href}`));
 }

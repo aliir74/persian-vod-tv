@@ -1,7 +1,8 @@
 // node gateway/test.js
 'use strict';
 const assert = require('assert');
-const { reorderMaster, preferHls, rewriteText, unrewrite, SITES, routeFor, sheydaRewrite, sheydaUnrewrite } = require('./server');
+const vm = require('vm');
+const { reorderMaster, preferHls, rewriteText, unrewrite, SITES, routeFor, sheydaRewrite, sheydaUnrewrite, shimFor, injectHtml } = require('./server');
 
 const master = [
   '#EXTM3U', '#360p', '#EXT-X-STREAM-INF:BANDWIDTH=461101,RESOLUTION=640x360,NAME=360p', 'https://s/360.m3u8',
@@ -59,5 +60,43 @@ assert.strictEqual(unrewrite(`/sso?return=${encodeURIComponent(o + '/fa/signin')
   assert.strictEqual(sheydaRewrite('"https:\\/\\/tv.sheyda.tv\\/x"', o), `"${eo}\\/x"`);
   assert.strictEqual(sheydaUnrewrite('/x?r=' + encodeURIComponent(o + '/a'), o), '/x?r=' + encodeURIComponent('https://tv.sheyda.tv/a'));
   assert.strictEqual(sheydaUnrewrite(o + '/__s/api/x', o), 'https://api.sheyda.tv/x');
+}
+// Shim and injection into HTML
+{
+  const o = 'http://192.168.0.10:8091';
+  const run = (shim) => {
+    const ctx = { opened: [], fetched: [], location: { origin: o } };
+    function XHR() {}
+    XHR.prototype.open = function (m, u) { ctx.opened.push(u); };
+    ctx.XMLHttpRequest = XHR;
+    ctx.fetch = function (u) { ctx.fetched.push(typeof u === 'string' ? u : u.url); };
+    ctx.Request = class { constructor(u) { this.url = u; } };
+    ctx.window = ctx;
+    assert.ok(shim.startsWith('<script>') && shim.endsWith('</script>'), 'shim is one script tag');
+    vm.runInNewContext(shim.slice('<script>'.length, -'</script>'.length), ctx);
+    return ctx;
+  };
+  const sh = run(SITES.sheyda.shim);
+  new sh.XMLHttpRequest().open('POST', 'https://api.sheyda.tv/query');
+  new sh.XMLHttpRequest().open('GET', 'https://cdn.example/v.m3u8');
+  sh.window.fetch('https://mikasa.sheyda.tv/graphql');
+  sh.window.fetch(new sh.Request('https://playpal.sheyda.tv/x'));
+  assert.deepStrictEqual(sh.opened, [`${o}/__s/api/query`, 'https://cdn.example/v.m3u8']);
+  assert.deepStrictEqual(sh.fetched, [`${o}/__s/mikasa/graphql`, `${o}/__s/playpal/x`]);
+  const fi = run(SITES.filimo.shim);
+  new fi.XMLHttpRequest().open('GET', 'https://api.filimo.com/x');
+  new fi.XMLHttpRequest().open('GET', 'https://www.filimo.com/y');
+  assert.deepStrictEqual(fi.opened, [`${o}/__a/x`, `${o}/__w/y`]);
+  const ex = shimFor([], 'window.extraRan = 1;');
+  assert.strictEqual(run(ex).extraRan, 1, 'extra code runs inside the shim');
+
+  const html = '<html><head><title>x</title></head></html>';
+  const tag = (name) => `<script src="/__tvfix.js" data-site="${name}"></script>`;
+  assert.strictEqual(injectHtml(html, SITES.sheyda), `<html><head>${SITES.sheyda.shim}${tag('sheyda')}<title>x</title></head></html>`);
+  assert.ok(injectHtml(html, SITES.filimo).includes(`<head>${SITES.filimo.shim}${tag('filimo')}`));
+  assert.strictEqual(injectHtml('<html><body>x</body></html>', SITES.sheyda), '<html><body>x</body></html>', 'no <head>: unchanged');
+  const hdr = '<html><body><header class="x">h</header></body></html>';
+  assert.strictEqual(injectHtml(hdr, SITES.sheyda), hdr, '<header> is not <head>');
+  assert.ok(injectHtml('<head lang="fa">', SITES.sheyda).startsWith('<head lang="fa"><script>'), '<head attrs> matches');
 }
 console.log('gateway tests: ok');

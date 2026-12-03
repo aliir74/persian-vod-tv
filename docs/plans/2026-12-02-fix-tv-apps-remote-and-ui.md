@@ -37,14 +37,14 @@ The gateway (`gateway/server.js`) becomes a two-site proxy in one process: Filim
 
 ### Task 1.2: Inject the shim and tvfix.js into every HTML page
 **Files:** Create: `gateway/tvfix.js` (stub), Modify: `gateway/server.js`, `gateway/test.js`
-- [ ] Red: assert in `gateway/test.js`:
+- [x] Red: assert in `gateway/test.js`:
   - `shimFor(pairs, extra)` returns a `<script>` string (`extra` is optional code appended inside it; Task 3.2 Contingency B uses it). Run its body in `vm.runInNewContext` with a context that has a fake `XMLHttpRequest` (prototype `open` records its URL), a fake `fetch`, a stub `Request` class, `location = { origin: o }`, and `ctx.window = ctx` (the shim reads `window.fetch`). For `SITES.sheyda.shim`, `open('POST', 'https://api.sheyda.tv/query')` records `o + '/__s/api/query'` and `https://cdn.example/v.m3u8` is unchanged. For `SITES.filimo.shim`, `https://api.filimo.com/x` records `o + '/__a/x'`.
   - `injectHtml('<html><head><title>x</title></head></html>', SITES.sheyda)` contains `SITES.sheyda.shim` followed directly by `<script src="/__tvfix.js" data-site="sheyda"></script>`, both right after `<head>`; the Filimo call carries `data-site="filimo"`; a body with no `<head` returns unchanged; `<header class="x">` is not matched (use `/<head(\s[^>]*)?>/i`, not the current `/<head[^>]*>/i`).
-- [ ] Green: add `shimFor(pairs)` (generalise the current `SHIM`; `pairs` is `[[regexSource, prefix], ...]`), set `SITES.filimo.shim = shimFor(<the two current Filimo patterns>)` and `SITES.sheyda.shim = shimFor(<one pattern per SHEYDA_SUBS entry>)`, delete the old `SHIM` constant, add `injectHtml(html, site)`.
-- [ ] Create `gateway/tvfix.js` as a stub: `'use strict'; if (typeof module === 'object' && module.exports) module.exports = {};` (Phase 2 fills it).
-- [ ] In `server.js` add `const fs = require('fs'); const nodePath = require('path');` (the handler already has a local `const path`, so do not name the module `path`), load it once at module top with `fs.readFileSync(nodePath.join(__dirname, 'tvfix.js'))` and answer `GET /__tvfix.js` (before routing, next to `/__health`) with status 200, `content-type: application/javascript; charset=utf-8`, `cache-control: no-cache`.
-- [ ] Verify: `node gateway/test.js` prints `gateway tests: ok`.
-- [ ] Commit: `feat(gateway): inject shared tvfix script into proxied HTML`
+- [x] Green: add `shimFor(pairs)` (generalise the current `SHIM`; `pairs` is `[[regexSource, prefix], ...]`), set `SITES.filimo.shim = shimFor(<the two current Filimo patterns>)` and `SITES.sheyda.shim = shimFor(<one pattern per SHEYDA_SUBS entry>)`, delete the old `SHIM` constant, add `injectHtml(html, site)`.
+- [x] Create `gateway/tvfix.js` as a stub: `'use strict'; if (typeof module === 'object' && module.exports) module.exports = {};` (Phase 2 fills it).
+- [x] In `server.js` add `const fs = require('fs'); const nodePath = require('path');` (the handler already has a local `const path`, so do not name the module `path`), load it once at module top with `fs.readFileSync(nodePath.join(__dirname, 'tvfix.js'))` and answer `GET /__tvfix.js` (before routing, next to `/__health`) with status 200, `content-type: application/javascript; charset=utf-8`, `cache-control: no-cache`.
+- [x] Verify: `node gateway/test.js` prints `gateway tests: ok`.
+- [x] Commit: `feat(gateway): inject shared tvfix script into proxied HTML`
 
 ### Task 1.3: Second listener and per-site request handling
 **Files:** Modify: `gateway/server.js`, `gateway/test.js`
