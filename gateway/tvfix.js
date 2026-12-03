@@ -162,8 +162,13 @@
     '.vjs-control,.vjs-menu-item,button,a[href],input,select,textarea';
   var ADAPTERS = {
     filimo: {
-      overlay: ['.vjs-menu.vjs-lock-showing', '[role=dialog]', '[aria-modal=true]'],
-      closeOverlay: closeOverlayDefault,
+      // Filimo's own Back leaves the player even with its subtitle menu open (chunk 6, keyCode
+      // 10009 calls its goBack). A click on the menu's backdrop is how Filimo closes it.
+      overlay: ['#subtitle-menu', '.vjs-menu.vjs-lock-showing', '[role=dialog]', '[aria-modal=true]'],
+      closeOverlay: function (el, win) {
+        if (el && el.id === 'subtitle-menu') return el.click();
+        return closeOverlayDefault(el, win);
+      },
       siteFocus: '.activeItem, .active-item',
       // Filimo moves its own .active-item through every page and player zone; a second focus would
       // fight it (seen on the TV, 2026-12-02).

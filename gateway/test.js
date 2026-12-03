@@ -2,7 +2,7 @@
 'use strict';
 const assert = require('assert');
 const vm = require('vm');
-const { reorderMaster, preferHls, rewriteText, unrewrite, SITES, routeFor, sheydaRewrite, sheydaUnrewrite, shimFor, injectHtml, handler } = require('./server');
+const { noHtmlValidators, reorderMaster, preferHls, rewriteText, unrewrite, SITES, routeFor, sheydaRewrite, sheydaUnrewrite, shimFor, injectHtml, handler } = require('./server');
 
 const master = [
   '#EXTM3U', '#360p', '#EXT-X-STREAM-INF:BANDWIDTH=461101,RESOLUTION=640x360,NAME=360p', 'https://s/360.m3u8',
@@ -160,5 +160,13 @@ require('./tvfix.test');
   assert.deepStrictEqual(since.map((r) => r.code), [204], 'since returns only newer reports');
   assert.deepStrictEqual(JSON.parse(call(SITES.filimo, '/__dbg/reports?since=0').body), [], 'reports are per site');
   delete process.env.TVFIX_DEBUG;
+}
+// Found in review (PR #1): the vendors' HTML ETag never changes, so a conditional page request got
+// a 304 and the TV kept a cached page without tvfix.
+{
+  const page = noHtmlValidators({ accept: 'text/html,application/xhtml+xml', 'if-none-match': 'W/"a"', 'if-modified-since': 'x' });
+  assert.ok(!('if-none-match' in page) && !('if-modified-since' in page), 'page requests go out unconditional');
+  const asset = noHtmlValidators({ accept: '*/*', 'if-none-match': 'W/"a"' });
+  assert.strictEqual(asset['if-none-match'], 'W/"a"', 'scripts and images keep their cache');
 }
 console.log('gateway tests: ok');

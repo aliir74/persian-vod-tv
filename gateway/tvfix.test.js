@@ -167,6 +167,17 @@ assert.strictEqual(T.shouldFallback({}), true);
   T.ADAPTERS.filimo.fixInputs({ getElementById: () => null, activeElement: null });
   assert.strictEqual(T.ADAPTERS.sheyda.fixInputs, undefined, 'Sheyda has no text field');
 }
+// Found in review (PR #1): Back with Filimo's subtitle menu open left the player.
+{
+  const f = T.ADAPTERS.filimo;
+  assert.strictEqual(f.overlay[0], '#subtitle-menu', 'the subtitle menu counts as an open overlay');
+  let clicks = 0;
+  f.closeOverlay({ id: 'subtitle-menu', classList: { contains: () => false }, click() { clicks += 1; } }, {});
+  assert.strictEqual(clicks, 1, 'Back closes it with a click on its backdrop');
+  let lock = true;
+  f.closeOverlay({ id: '', classList: { contains: (c) => c === 'vjs-lock-showing' && lock, remove: () => { lock = false; } } }, {});
+  assert.strictEqual(lock, false, 'video.js menus still close the default way');
+}
 // Found on the TV (Filimo player, 2026-12-02): the fallback stopped on the time labels, the
 // progress bar and the text span inside a button. Only things that do something on Enter count.
 const el = (className, tagName) => ({ className, tagName: tagName || 'DIV' });

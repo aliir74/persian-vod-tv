@@ -254,6 +254,16 @@ function debugRoute(site, req, res) {
 
 const escapeRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+// A page request must reach the vendor unconditionally: their HTML keeps one ETag for months
+// (Filimo's dates from 2025-12), so a TV that cached a page before the gateway injected tvfix
+// would get a 304 and keep the old page without the fix.
+function noHtmlValidators(headers) {
+  if (!/text\/html/i.test(String(headers.accept || ''))) return headers;
+  delete headers['if-none-match'];
+  delete headers['if-modified-since'];
+  return headers;
+}
+
 function handler(site) {
   const homeRe = new RegExp(`^https?://${escapeRe(site.home)}`, 'i');
   return (req, res) => {
@@ -276,6 +286,7 @@ function handler(site) {
     headers.origin && (headers.origin = 'https://' + site.home);
     headers.referer = 'https://' + site.home + '/';
     delete headers.connection;
+    noHtmlValidators(headers);
 
     const send = (err, socket) => {
       if (err) { console.error(new Date().toISOString(), route.host, path, err.message); res.writeHead(502); return res.end('gateway: ' + err.message); }
@@ -309,7 +320,12 @@ function handler(site) {
               console.log(new Date().toISOString(), req.method, path, 'watch', before, '->', body.length, type);
             }
           }
-          if (/text\/html/i.test(type)) body = injectHtml(body, site);
+          if (/text\/html/i.test(type)) {
+            body = injectHtml(body, site);
+            // The page now differs from the vendor's, so their validators no longer describe it.
+            delete h.etag;
+            delete h['last-modified'];
+          }
           delete h['content-encoding'];
           delete h['transfer-encoding'];
           h['content-length'] = Buffer.byteLength(body);
@@ -326,7 +342,7 @@ function handler(site) {
   };
 }
 
-module.exports = { reorderMaster, preferHls, rewriteText, unrewrite, SITES, routeFor, sheydaRewrite, sheydaUnrewrite, shimFor, injectHtml, handler };
+module.exports = { noHtmlValidators, reorderMaster, preferHls, rewriteText, unrewrite, SITES, routeFor, sheydaRewrite, sheydaUnrewrite, shimFor, injectHtml, handler };
 if (require.main === module) {
   http.createServer(handler(SITES.filimo)).listen(SITES.filimo.port, '0.0.0.0',
     () => console.log(`filimo gateway on :${SITES.filimo.port}, Iran exit ${IRAN_PROXY.href}`));
