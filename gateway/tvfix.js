@@ -34,8 +34,13 @@
       if (keyCode === KEYS.MediaRewind) return { do: 'seek', delta: -10 };
       return { do: 'seek', delta: 10 };
     }
-    if (DIRS[keyCode]) return { do: state.fixFocus ? 'move' : 'defer', dir: DIRS[keyCode] };
-    if (keyCode === KEYS.Enter) return state.fixFocus ? { do: 'click' } : null;
+    if (DIRS[keyCode] || keyCode === KEYS.Enter) {
+      // The fallback only works in the player or an open menu/dialog; browse pages keep the site's
+      // own navigation, and a fallback focus left over from the player is dropped.
+      if (!state.hasVideo && !state.overlayOpen) return state.fixFocus ? { do: 'release' } : null;
+      if (keyCode === KEYS.Enter) return state.fixFocus ? { do: 'click' } : null;
+      return { do: state.fixFocus ? 'move' : 'defer', dir: DIRS[keyCode] };
+    }
     return null;
   }
 
@@ -319,6 +324,7 @@
         }, 0);
       }
       if (!action) return;
+      if (action.do === 'release') return leaveFixFocus(); // the site gets this key
       if (action.do === 'defer') return deferArrow(action.dir);
       if (action.do === 'move') {
         var from = connected(focused) ? rectOf(focused) : startRect();

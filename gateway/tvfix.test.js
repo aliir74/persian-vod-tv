@@ -35,12 +35,21 @@ for (const code of [10252, 415, 19, 413, 412, 417]) {
 }
 
 const dirs = { 37: 'left', 38: 'up', 39: 'right', 40: 'down' };
-for (const code of Object.keys(dirs)) {
-  assert.deepStrictEqual(T.keyAction(Number(code), st({ fixFocus: true })), { do: 'move', dir: dirs[code] });
-  assert.deepStrictEqual(T.keyAction(Number(code), st({ fixFocus: false })), { do: 'defer', dir: dirs[code] });
+// The arrow fallback only works in the player or an open menu/dialog, where controls were
+// unreachable. On browse pages the site's own navigation keeps every arrow (found on the TV,
+// 2026-12-02: at Sheyda's menu edge the fallback drew a second focus ring and took over).
+for (const ctx of [{ hasVideo: true }, { overlayOpen: true }]) {
+  for (const code of Object.keys(dirs)) {
+    assert.deepStrictEqual(T.keyAction(Number(code), st({ ...ctx, fixFocus: true })), { do: 'move', dir: dirs[code] });
+    assert.deepStrictEqual(T.keyAction(Number(code), st({ ...ctx, fixFocus: false })), { do: 'defer', dir: dirs[code] });
+  }
+  assert.deepStrictEqual(T.keyAction(13, st({ ...ctx, fixFocus: true })), { do: 'click' });
+  assert.strictEqual(T.keyAction(13, st({ ...ctx, fixFocus: false })), null);
 }
-assert.deepStrictEqual(T.keyAction(13, st({ fixFocus: true })), { do: 'click' });
-assert.strictEqual(T.keyAction(13, st({ fixFocus: false })), null);
+for (const code of [...Object.keys(dirs), '13']) {
+  assert.strictEqual(T.keyAction(Number(code), st({ fixFocus: false })), null, `browse page: ${code} stays with the site`);
+  assert.deepStrictEqual(T.keyAction(Number(code), st({ fixFocus: true })), { do: 'release' }, `browse page: ${code} drops a stale fallback focus`);
+}
 assert.strictEqual(T.keyAction(65, st()), null, 'other keys are not touched');
 
 // Task 2.2: media commands and exit plan
@@ -242,6 +251,6 @@ const press = (calls, keyCode, type = 'keydown') => {
     press(calls, 37);
     calls.timers.filter((t) => t.ms === 0).forEach((t) => t.fn());
     const key = reports().find((r) => r.type === 'key');
-    assert.ok(key && key.code === 37 && key.action === 'defer' && key.defaultPrevented === false, 'keydown is reported');
+    assert.ok(key && key.code === 37 && key.action === null && key.defaultPrevented === false, 'keydown is reported');
   }
 }

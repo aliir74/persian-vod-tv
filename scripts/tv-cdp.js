@@ -44,6 +44,16 @@ async function main() {
     if (r.error) console.log('error:', r.error.message);
     else if (r.result.exceptionDetails) console.log('exception:', r.result.exceptionDetails.text, r.result.result && r.result.result.description);
     else console.log(JSON.stringify(r.result.result.value));
+  } else if (cmd === 'key') {
+    // Synthetic key press (keyCode), e.g. 10009 Back, 13 Enter, 37-40 arrows, 415 Play, 19 Pause.
+    // It reaches page listeners like a remote key, but cannot prove the app registered the key.
+    const code = Number(arg);
+    const NAMES = { 13: 'Enter', 37: 'ArrowLeft', 38: 'ArrowUp', 39: 'ArrowRight', 40: 'ArrowDown' };
+    const key = NAMES[code] ? { key: NAMES[code], code: NAMES[code] } : {};
+    for (const type of ['rawKeyDown', 'keyUp']) {
+      await send('Input.dispatchKeyEvent', { type, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code, ...key });
+    }
+    console.log('pressed', code);
   } else if (cmd === 'shot') {
     const r = await send('Page.captureScreenshot', { format: 'png' });
     if (r.error) throw new Error(r.error.message);
