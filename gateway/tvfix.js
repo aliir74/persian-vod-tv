@@ -37,7 +37,7 @@
     if (DIRS[keyCode] || keyCode === KEYS.Enter) {
       // The fallback only works in the player or an open menu/dialog; browse pages keep the site's
       // own navigation, and a fallback focus left over from the player is dropped.
-      if (!state.hasVideo && !state.overlayOpen) return state.fixFocus ? { do: 'release' } : null;
+      if (state.noFallback || (!state.hasVideo && !state.overlayOpen)) return state.fixFocus ? { do: 'release' } : null;
       if (keyCode === KEYS.Enter) return state.fixFocus ? { do: 'click' } : null;
       return { do: state.fixFocus ? 'move' : 'defer', dir: DIRS[keyCode] };
     }
@@ -102,6 +102,14 @@
 
   // After an arrow key the site had its chance: no class change, no focus change and no scroll
   // means its own navigation did nothing, so tvfix moves focus itself.
+  // Elements the fallback may focus: not read-only labels, the progress bar (media keys seek)
+  // or the text span inside a button (its button is the target).
+  var NOT_TARGET = /(^|\s)(vjs-time-control|vjs-progress-control|vjs-control-text)(\s|$)/;
+  function isTarget(el) {
+    if (NOT_TARGET.test(String(el.className || ''))) return false;
+    return !(el.closest && el.closest('.vjs-progress-control'));
+  }
+
   function shouldFallback(seen) {
     return !seen.classMutations && !seen.activeChanged && !seen.scrolled;
   }
@@ -114,6 +122,9 @@
       overlay: ['.vjs-menu.vjs-lock-showing', '[role=dialog]', '[aria-modal=true]'],
       closeOverlay: closeOverlayDefault,
       siteFocus: '.activeItem, .active-item',
+      // Filimo moves its own .active-item through every page and player zone; a second focus would
+      // fight it (seen on the TV, 2026-12-02).
+      fallback: false,
       focusable: FOCUSABLE,
       playButton: null
     },
@@ -209,7 +220,8 @@
       var v = findVideo();
       return {
         site: site, pathname: win.location.pathname, search: win.location.search,
-        overlayOpen: !!findOverlay(), hasVideo: !!v, paused: v ? !!v.paused : false, fixFocus: fixFocus
+        overlayOpen: !!findOverlay(), hasVideo: !!v, paused: v ? !!v.paused : false, fixFocus: fixFocus,
+        noFallback: adapter.fallback === false
       };
     }
 
@@ -269,7 +281,7 @@
 
     function pick(from, dir) {
       var els = toArray(doc.querySelectorAll(adapter.focusable + ',[tabindex="0"]')).filter(function (el) {
-        return !el.disabled && visible(el);
+        return !el.disabled && isTarget(el) && visible(el);
       });
       var i = nextFocus(from, els.map(rectOf), dir);
       return i < 0 ? null : els[i];
@@ -364,7 +376,7 @@
         });
       });
       els.forEach(function (el) {
-        if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '0');
+        if (isTarget(el) && !el.hasAttribute('tabindex')) el.setAttribute('tabindex', '0');
       });
     }
 
@@ -484,7 +496,7 @@
   var api = {
     KEYS: KEYS, HOME: HOME, isHome: isHome, keyAction: keyAction,
     seekTarget: seekTarget, applyMedia: applyMedia, exitPlan: exitPlan,
-    nextFocus: nextFocus, shouldFallback: shouldFallback,
+    nextFocus: nextFocus, shouldFallback: shouldFallback, isTarget: isTarget,
     ADAPTERS: ADAPTERS, install: install
   };
 

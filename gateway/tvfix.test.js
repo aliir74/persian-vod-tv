@@ -46,6 +46,14 @@ for (const ctx of [{ hasVideo: true }, { overlayOpen: true }]) {
   assert.deepStrictEqual(T.keyAction(13, st({ ...ctx, fixFocus: true })), { do: 'click' });
   assert.strictEqual(T.keyAction(13, st({ ...ctx, fixFocus: false })), null);
 }
+// Filimo's player and pages have their own complete remote model (chunk 6: zones moved with
+// Up/Down while paused, Left/Right seek or pick a button), so the fallback is off there.
+for (const code of [...Object.keys(dirs), '13']) {
+  assert.strictEqual(T.keyAction(Number(code), st({ hasVideo: true, noFallback: true })), null, `noFallback: ${code} stays with the site`);
+  assert.deepStrictEqual(T.keyAction(Number(code), st({ hasVideo: true, noFallback: true, fixFocus: true })), { do: 'release' });
+}
+assert.strictEqual(T.ADAPTERS.filimo.fallback, false, 'Filimo: fallback off');
+assert.notStrictEqual(T.ADAPTERS.sheyda.fallback, false, 'Sheyda: fallback stays');
 for (const code of [...Object.keys(dirs), '13']) {
   assert.strictEqual(T.keyAction(Number(code), st({ fixFocus: false })), null, `browse page: ${code} stays with the site`);
   assert.deepStrictEqual(T.keyAction(Number(code), st({ fixFocus: true })), { do: 'release' }, `browse page: ${code} drops a stale fallback focus`);
@@ -105,6 +113,19 @@ assert.deepStrictEqual(T.exitPlan({ hasTizen: false, navIndex: undefined, histor
 }
 assert.strictEqual(T.shouldFallback({ classMutations: 0, activeChanged: false, scrolled: false }), true);
 assert.strictEqual(T.shouldFallback({}), true);
+// Found on the TV (Filimo player, 2026-12-02): the fallback stopped on the time labels, the
+// progress bar and the text span inside a button. Only things that do something on Enter count.
+const el = (className, tagName) => ({ className, tagName: tagName || 'DIV' });
+assert.strictEqual(T.isTarget(el('vjs-remaining-time vjs-time-control vjs-control')), false, 'time label');
+assert.strictEqual(T.isTarget(el('vjs-current-time vjs-time-control vjs-control')), false, 'time label');
+assert.strictEqual(T.isTarget(el('vjs-progress-control vjs-control')), false, 'progress bar (media keys seek)');
+assert.strictEqual(T.isTarget(el('vjs-control-text', 'SPAN')), false, 'text inside a button');
+assert.strictEqual(T.isTarget(el('fullscreen action-bar-button', 'BUTTON')), true, 'player button');
+assert.strictEqual(T.isTarget(el('vjs-play-control vjs-control vjs-button', 'BUTTON')), true, 'play button');
+assert.strictEqual(T.isTarget(el('backButton')), true, 'site button div');
+const inProgress = { className: 'vjs-progress-holder vjs-slider', tagName: 'DIV', closest: (sel) => (sel === '.vjs-progress-control' ? {} : null) };
+assert.strictEqual(T.isTarget(inProgress), false, 'anything inside the progress bar');
+assert.strictEqual(T.isTarget({ className: 'x', tagName: 'BUTTON', closest: () => null }), true, 'closest() finding nothing keeps it');
 assert.strictEqual(T.shouldFallback({ classMutations: 2, activeChanged: false, scrolled: false }), false);
 assert.strictEqual(T.shouldFallback({ classMutations: 0, activeChanged: true, scrolled: false }), false);
 assert.strictEqual(T.shouldFallback({ classMutations: 0, activeChanged: false, scrolled: true }), false);
