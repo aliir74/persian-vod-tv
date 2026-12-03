@@ -121,15 +121,15 @@ The gateway (`gateway/server.js`) becomes a two-site proxy in one process: Filim
 
 ### Task 2.2: Media commands and exit plan
 **Files:** Modify: `gateway/tvfix.js`, `gateway/tvfix.test.js`
-- [ ] Red: `seekTarget(current, duration, delta)` clamps to `[0, duration]` (`(5, 100, -10)` is `0`; `(95, 100, 10)` is `100`; `(50, NaN, 10)` is `60`). `applyMedia(video, action, goBack)` with a fake video `{ paused, currentTime, duration, play(), pause() }`: `play` calls `play()`; `pause` calls `pause()`; `seek` sets `currentTime` through `seekTarget`; `stop` calls `pause()` then `goBack()` once.
-- [ ] Red: `exitPlan({ hasTizen, navIndex, historyLength })` returns the ordered attempts. Exact expectations:
+- [x] Red: `seekTarget(current, duration, delta)` clamps to `[0, duration]` (`(5, 100, -10)` is `0`; `(95, 100, 10)` is `100`; `(50, NaN, 10)` is `60`). `applyMedia(video, action, goBack)` with a fake video `{ paused, currentTime, duration, play(), pause() }`: `play` calls `play()`; `pause` calls `pause()`; `seek` sets `currentTime` through `seekTarget`; `stop` calls `pause()` then `goBack()` once.
+- [x] Red: `exitPlan({ hasTizen, navIndex, historyLength })` returns the ordered attempts. Exact expectations:
   - `({ hasTizen: true, navIndex: 2, historyLength: 5 })` gives `[{ how: 'tizen' }, { how: 'history', delta: -3 }, { how: 'close' }]`.
   - `({ hasTizen: false, navIndex: 0, historyLength: 2 })` gives `[{ how: 'history', delta: -1 }, { how: 'close' }]`.
   - `({ hasTizen: false, navIndex: undefined, historyLength: 4 })` gives `[{ how: 'history', delta: -3 }, { how: 'close' }]`.
   - Rule: the history delta is `-(navIndex + 1)` when `navIndex` is a number, because `navigation.currentEntry.index` is expected to count only same-origin entries (the first gateway page reports 0 and the launcher sits one entry before it); otherwise `-(historyLength - 1)`. Task 3.3 confirms the offset on the TV.
-- [ ] Green: implement the three functions.
-- [ ] Verify: `node gateway/test.js` prints `gateway tests: ok`.
-- [ ] Commit: `feat(tvfix): media commands and exit plan`
+- [x] Green: implement the three functions.
+- [x] Verify: `node gateway/test.js` prints `gateway tests: ok`.
+- [x] Commit: `feat(tvfix): media commands and exit plan`
 
 ### Task 2.3: Spatial pick and fallback decision
 **Files:** Modify: `gateway/tvfix.js`, `gateway/tvfix.test.js`

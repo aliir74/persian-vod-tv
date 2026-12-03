@@ -39,7 +39,38 @@
     return null;
   }
 
-  var api = { KEYS: KEYS, HOME: HOME, isHome: isHome, keyAction: keyAction };
+  // Clamps to [0, duration]; a live stream (duration NaN or Infinity) has no upper bound.
+  function seekTarget(current, duration, delta) {
+    var t = current + delta;
+    if (isFinite(duration) && t > duration) t = duration;
+    return t < 0 ? 0 : t;
+  }
+
+  // action: a media action from keyAction. goBack leaves the player (Stop).
+  function applyMedia(video, action, goBack) {
+    if (action.do === 'play') video.play();
+    else if (action.do === 'pause') video.pause();
+    else if (action.do === 'seek') video.currentTime = seekTarget(video.currentTime, video.duration, action.delta);
+    else if (action.do === 'stop') { video.pause(); goBack(); }
+  }
+
+  // Ordered exit attempts. The launcher sits one history entry before the first gateway page and
+  // exits the app when it is shown again. navigation.currentEntry.index is expected to count only
+  // same-origin entries (first gateway page = 0), so the delta is -(navIndex + 1); without that API,
+  // walk back to the first entry.
+  function exitPlan(o) {
+    var plan = [];
+    if (o.hasTizen) plan.push({ how: 'tizen' });
+    var delta = typeof o.navIndex === 'number' ? -(o.navIndex + 1) : -(o.historyLength - 1);
+    if (delta < 0) plan.push({ how: 'history', delta: delta });
+    plan.push({ how: 'close' });
+    return plan;
+  }
+
+  var api = {
+    KEYS: KEYS, HOME: HOME, isHome: isHome, keyAction: keyAction,
+    seekTarget: seekTarget, applyMedia: applyMedia, exitPlan: exitPlan
+  };
 
   if (typeof module === 'object' && module.exports) {
     module.exports = api;

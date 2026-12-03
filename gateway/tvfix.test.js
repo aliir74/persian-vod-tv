@@ -42,3 +42,37 @@ for (const code of Object.keys(dirs)) {
 assert.deepStrictEqual(T.keyAction(13, st({ fixFocus: true })), { do: 'click' });
 assert.strictEqual(T.keyAction(13, st({ fixFocus: false })), null);
 assert.strictEqual(T.keyAction(65, st()), null, 'other keys are not touched');
+
+// Task 2.2: media commands and exit plan
+assert.strictEqual(T.seekTarget(5, 100, -10), 0);
+assert.strictEqual(T.seekTarget(95, 100, 10), 100);
+assert.strictEqual(T.seekTarget(50, NaN, 10), 60);
+assert.strictEqual(T.seekTarget(50, 100, -10), 40);
+{
+  const fakeVideo = (over) => {
+    const calls = [];
+    return Object.assign({ calls, paused: false, currentTime: 50, duration: 100, play() { calls.push('play'); }, pause() { calls.push('pause'); } }, over);
+  };
+  let backs = 0;
+  const goBack = () => { backs += 1; };
+  let vid = fakeVideo();
+  T.applyMedia(vid, { do: 'play' }, goBack);
+  assert.deepStrictEqual(vid.calls, ['play']);
+  vid = fakeVideo();
+  T.applyMedia(vid, { do: 'pause' }, goBack);
+  assert.deepStrictEqual(vid.calls, ['pause']);
+  vid = fakeVideo({ currentTime: 95 });
+  T.applyMedia(vid, { do: 'seek', delta: 10 }, goBack);
+  assert.strictEqual(vid.currentTime, 100, 'seek goes through seekTarget');
+  vid = fakeVideo({ currentTime: 30 });
+  T.applyMedia(vid, { do: 'seek', delta: -10 }, goBack);
+  assert.strictEqual(vid.currentTime, 20);
+  assert.strictEqual(backs, 0);
+  vid = fakeVideo();
+  T.applyMedia(vid, { do: 'stop' }, goBack);
+  assert.deepStrictEqual(vid.calls, ['pause']);
+  assert.strictEqual(backs, 1, 'stop goes back once');
+}
+assert.deepStrictEqual(T.exitPlan({ hasTizen: true, navIndex: 2, historyLength: 5 }), [{ how: 'tizen' }, { how: 'history', delta: -3 }, { how: 'close' }]);
+assert.deepStrictEqual(T.exitPlan({ hasTizen: false, navIndex: 0, historyLength: 2 }), [{ how: 'history', delta: -1 }, { how: 'close' }]);
+assert.deepStrictEqual(T.exitPlan({ hasTizen: false, navIndex: undefined, historyLength: 4 }), [{ how: 'history', delta: -3 }, { how: 'close' }]);
