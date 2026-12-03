@@ -132,4 +132,33 @@ const call = (site, url, ip = '127.0.0.1', method = 'GET', body = '') => {
   assert.strictEqual(launcherAction({ navType: 'navigate', persisted: true }), 'exit');
 }
 require('./tvfix.test');
+// Debug channel: off unless TVFIX_DEBUG=1
+{
+  process.env.TVFIX_DEBUG_LOG = require('path').join(require('os').tmpdir(), `tvfix-debug-test-${process.pid}.log`);
+  process.on('exit', () => require('fs').rmSync(process.env.TVFIX_DEBUG_LOG, { force: true }));
+  delete process.env.TVFIX_DEBUG;
+  for (const [m, u] of [['GET', '/__dbg/cmd'], ['POST', '/__dbg/cmd'], ['POST', '/__dbg/report'], ['GET', '/__dbg/reports?since=0']]) {
+    assert.strictEqual(call(SITES.sheyda, u, '127.0.0.1', m, '{}').status, 404, `${m} ${u} is 404 when off`);
+  }
+  process.env.TVFIX_DEBUG = '1';
+  const S = SITES.sheyda;
+  assert.deepStrictEqual(JSON.parse(call(S, '/__dbg/cmd').body), [], 'no commands queued');
+  const q = call(S, '/__dbg/cmd', '192.168.1.5', 'POST', JSON.stringify({ id: 'c1', js: 'location.port' }));
+  assert.strictEqual(q.status, 200);
+  assert.strictEqual(JSON.parse(q.body).id, 'c1');
+  assert.deepStrictEqual(JSON.parse(call(SITES.filimo, '/__dbg/cmd').body), [], 'queues are per site');
+  assert.deepStrictEqual(JSON.parse(call(S, '/__dbg/cmd').body), [{ id: 'c1', js: 'location.port' }]);
+  assert.deepStrictEqual(JSON.parse(call(S, '/__dbg/cmd').body), [], 'GET clears the queue');
+  assert.strictEqual(call(S, '/__dbg/cmd', '8.8.8.8', 'POST', JSON.stringify({ js: '1' })).status, 403, 'outside the LAN is refused');
+  assert.strictEqual(call(S, '/__dbg/cmd', '127.0.0.1', 'POST', 'not json').status, 400);
+  const r1 = JSON.parse(call(S, '/__dbg/report', '127.0.0.1', 'POST', JSON.stringify({ type: 'eval', id: 'c1', ok: true, value: '"18091"' })).body);
+  for (let i = 0; i < 205; i++) call(S, '/__dbg/report', '127.0.0.1', 'POST', JSON.stringify({ type: 'key', code: i }));
+  const all = JSON.parse(call(S, '/__dbg/reports?since=0').body);
+  assert.strictEqual(all.length, 200, 'ring buffer keeps the last 200');
+  assert.ok(!all.some((r) => r.id === 'c1'), 'oldest report dropped');
+  const since = JSON.parse(call(S, `/__dbg/reports?since=${r1.seq + 204}`).body);
+  assert.deepStrictEqual(since.map((r) => r.code), [204], 'since returns only newer reports');
+  assert.deepStrictEqual(JSON.parse(call(SITES.filimo, '/__dbg/reports?since=0').body), [], 'reports are per site');
+  delete process.env.TVFIX_DEBUG;
+}
 console.log('gateway tests: ok');

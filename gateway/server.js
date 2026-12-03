@@ -16,7 +16,9 @@
 //
 // Env: PORT (8090), SHEYDA_PORT (8091), IRAN_PROXY (an HTTP proxy whose exit is in Iran, default
 // http://127.0.0.1:10809), ALLOW (comma list of client IP prefixes, default 192.168.x.x and
-// localhost), PREFERRED_HEIGHT (720).
+// localhost), PREFERRED_HEIGHT (720), TVFIX_DEBUG (1 turns on the /__dbg/* debug channel for the
+// TV; off by default because anyone on the LAN could drive it), TVFIX_DEBUG_LOG (its log file,
+// default gateway-debug.log next to this file).
 'use strict';
 const http = require('http');
 const https = require('https');
@@ -197,6 +199,59 @@ function decode(buf, enc) {
   return buf;
 }
 
+// Debug channel for the TV (the Tizen 10 web inspector does not open). tvfix.js polls the queued
+// commands, runs them and posts reports. Read per request, so the env can change in tests.
+const debugOn = () => process.env.TVFIX_DEBUG === '1';
+const debugLog = () => process.env.TVFIX_DEBUG_LOG || nodePath.join(__dirname, 'gateway-debug.log');
+const DEBUG_KEEP = 200;
+const DEBUG_MAX_BODY = 10 * 1024 * 1024;
+const debugState = {};
+
+function readBody(req, cb) {
+  const chunks = [];
+  let size = 0;
+  req.on('data', (c) => { size += c.length; if (size <= DEBUG_MAX_BODY) chunks.push(c); });
+  req.on('end', () => cb(size > DEBUG_MAX_BODY ? null : Buffer.concat(chunks).toString('utf8')));
+}
+
+function debugRoute(site, req, res) {
+  const json = (status, obj) => {
+    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(JSON.stringify(obj));
+  };
+  if (!debugOn()) { res.writeHead(404); return res.end('not found'); }
+  const d = debugState[site.name] || (debugState[site.name] = { cmds: [], reports: [], seq: 0, cmdSeq: 0 });
+  const u = new URL(req.url, 'http://gateway');
+  if (req.method === 'GET' && u.pathname === '/__dbg/cmd') {
+    const out = d.cmds;
+    d.cmds = [];
+    return json(200, out);
+  }
+  if (req.method === 'GET' && u.pathname === '/__dbg/reports') {
+    const since = Number(u.searchParams.get('since') || 0);
+    return json(200, d.reports.filter((r) => r.seq > since));
+  }
+  if (req.method !== 'POST' || (u.pathname !== '/__dbg/cmd' && u.pathname !== '/__dbg/report')) return json(404, { error: 'unknown' });
+  readBody(req, (text) => {
+    let body;
+    try { body = JSON.parse(text); } catch { return json(400, { error: 'bad json' }); }
+    if (!body || typeof body !== 'object') return json(400, { error: 'bad json' });
+    if (u.pathname === '/__dbg/cmd') {
+      if (typeof body.js !== 'string') return json(400, { error: 'js missing' });
+      const cmd = { id: String(body.id || `c${++d.cmdSeq}`), js: body.js };
+      d.cmds.push(cmd);
+      return json(200, { id: cmd.id });
+    }
+    const rep = { ...body, seq: ++d.seq, at: new Date().toISOString() };
+    d.reports.push(rep);
+    if (d.reports.length > DEBUG_KEEP) d.reports.splice(0, d.reports.length - DEBUG_KEEP);
+    const logged = { site: site.name, ...rep };
+    if (typeof logged.value === 'string' && logged.value.length > 2000) logged.value = logged.value.slice(0, 2000) + '…';
+    fs.appendFile(debugLog(), JSON.stringify(logged) + '\n', () => {});
+    return json(200, { seq: rep.seq });
+  });
+}
+
 const escapeRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function handler(site) {
@@ -209,6 +264,7 @@ function handler(site) {
       res.writeHead(200, { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-cache' });
       return res.end(TVFIX);
     }
+    if (req.url === '/__dbg' || req.url.startsWith('/__dbg/')) return debugRoute(site, req, res);
 
     const route = routeFor(site, req.url);
     const origin = `http://${req.headers.host}`;

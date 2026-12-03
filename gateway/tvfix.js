@@ -125,6 +125,9 @@
   var DEFER_MS = 80;
   var EXIT_STEP_MS = 500;
   var MARK_DEBOUNCE_MS = 200;
+  var DEBUG_POLL_MS = 1000;
+  var DEBUG_VALUE_MAX = 200 * 1024;
+  var SNAPSHOT_MAX = 5 * 1024 * 1024;
   var RING = 'outline: 4px solid #fff !important; outline-offset: 3px !important; ' +
     'box-shadow: 0 0 0 8px rgba(0,0,0,.55) !important;';
 
@@ -151,6 +154,8 @@
     var handled = {};
     var scrolls = 0;
     var markTimer = null;
+    var dbgOn = false;
+    var dbgEarly = [];
 
     function rectOf(el) {
       return el.getBoundingClientRect();
@@ -303,6 +308,12 @@
       var code = e.keyCode;
       if (code === KEYS.Back && fixFocus) leaveFixFocus();
       var action = keyAction(code, readState());
+      if (dbgOn) {
+        // After dispatch, so defaultPrevented shows what the site did with the key.
+        win.setTimeout(function () {
+          dbgSend({ type: 'key', code: code, action: action ? action.do : null, defaultPrevented: !!e.defaultPrevented });
+        }, 0);
+      }
       if (!action) return;
       if (action.do === 'defer') return deferArrow(action.dir);
       if (action.do === 'move') {
@@ -351,6 +362,84 @@
       if (markTimer === null) markTimer = win.setTimeout(markFocusables, MARK_DEBOUNCE_MS);
     }
 
+    // Debug channel, only when the gateway runs with TVFIX_DEBUG=1 (it answers 404 otherwise).
+    // Errors seen before the probe answers wait in dbgEarly.
+    function dbgSend(obj) {
+      if (!dbgOn) { if (dbgEarly.length < 50) dbgEarly.push(obj); return; }
+      try {
+        var x = new win.XMLHttpRequest();
+        x.open('POST', '/__dbg/report');
+        x.setRequestHeader('content-type', 'application/json');
+        x.send(JSON.stringify(obj));
+      } catch (e) { /* gateway gone */ }
+    }
+
+    function stringify(v, max) {
+      var out;
+      try { out = JSON.stringify(v); } catch (e) { out = String(v); }
+      if (out === undefined) out = 'undefined';
+      return out.length > max ? out.slice(0, max) : out;
+    }
+
+    // Page HTML for re-rendering on a desktop: scripts removed, CSSOM rules (styles added with
+    // insertRule are not in the markup) written into one <style>.
+    function snapshot() {
+      var html = '';
+      try {
+        var css = [];
+        toArray(doc.styleSheets).forEach(function (sheet) {
+          if (sheet.href) return;
+          try { css.push(toArray(sheet.cssRules).map(function (r) { return r.cssText; }).join('\n')); } catch (e) { /* cross-origin */ }
+        });
+        var root = doc.documentElement.cloneNode(true);
+        toArray(root.querySelectorAll('script,style')).forEach(function (el) { el.parentNode.removeChild(el); });
+        var st = doc.createElement('style');
+        st.textContent = css.join('\n');
+        var head = root.querySelector('head') || root;
+        head.appendChild(st);
+        html = root.outerHTML;
+      } catch (e2) { html = ''; }
+      return {
+        url: win.location.href, innerWidth: win.innerWidth, innerHeight: win.innerHeight,
+        devicePixelRatio: win.devicePixelRatio || 1, html: html
+      };
+    }
+
+    function runCommand(cmd) {
+      var reply = function (ok, v) {
+        var r = { type: 'eval', id: cmd.id, ok: ok };
+        if (ok) r.value = stringify(v, cmd.js === 'snapshot' ? SNAPSHOT_MAX : DEBUG_VALUE_MAX);
+        else r.error = String((v && v.stack) || v);
+        dbgSend(r);
+      };
+      if (cmd.js === 'snapshot') return reply(true, snapshot());
+      try {
+        var v = (0, eval)(cmd.js);
+        if (v && typeof v.then === 'function') v.then(function (x) { reply(true, x); }, function (err) { reply(false, err); });
+        else reply(true, v);
+      } catch (err) { reply(false, err); }
+    }
+
+    function pollDebug() {
+      var x = new win.XMLHttpRequest();
+      x.open('GET', '/__dbg/cmd');
+      x.onload = function () {
+        if (x.status !== 200) { dbgOn = false; dbgEarly = []; return; }
+        if (!dbgOn) {
+          dbgOn = true;
+          var early = dbgEarly;
+          dbgEarly = [];
+          early.forEach(dbgSend);
+        }
+        var cmds = [];
+        try { cmds = JSON.parse(x.responseText); } catch (e) { /* ignore */ }
+        cmds.forEach(runCommand);
+        win.setTimeout(pollDebug, DEBUG_POLL_MS);
+      };
+      x.onerror = function () { if (dbgOn) win.setTimeout(pollDebug, DEBUG_POLL_MS); };
+      x.send();
+    }
+
     win.__tvfix = { site: site, version: VERSION, readState: readState, adapter: adapter };
 
     if (win.tizen && win.tizen.tvinputdevice) {
@@ -373,6 +462,11 @@
     // document.body is null while this runs in <head>, so watch the root element.
     try { new win.MutationObserver(scheduleMark).observe(doc.documentElement, { childList: true, subtree: true }); } catch (e) { /* no root */ }
     scheduleMark();
+
+    win.addEventListener('error', function (ev) {
+      dbgSend({ type: 'error', message: ev.message, source: ev.filename, line: ev.lineno, col: ev.colno, stack: ev.error && ev.error.stack });
+    }, false);
+    if (win.XMLHttpRequest) pollDebug();
 
     return win.__tvfix;
   }

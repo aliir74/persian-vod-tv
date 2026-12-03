@@ -93,16 +93,16 @@ The gateway (`gateway/server.js`) becomes a two-site proxy in one process: Filim
 ### Task 1.6: Debug channel (replaces the Tizen web inspector)
 > Added 2026-12-02 during execution: on this TV (Tizen 10) `sdb shell 0 debug <app>` replies `closed` even after `setRWIAppID`, and no inspector port opens, so `tv-cdp.js` cannot work. The injected script talks to the gateway instead.
 **Files:** Modify: `gateway/server.js`, `gateway/tvfix.js`, `gateway/test.js`; Create: `scripts/tv-dbg.js`
-- [ ] Gateway, only when env `TVFIX_DEBUG=1` (off by default: anyone on the LAN could drive it): `POST /__dbg/report` stores the JSON body in a per-site ring buffer (last 200) and appends it to `gateway-debug.log` next to `server.js`; `GET /__dbg/cmd` returns and clears the queued commands for that site (`[]` when none); `POST /__dbg/cmd` (from 127.0.0.1 or the LAN) queues `{ id, js }`; `GET /__dbg/reports?since=<id>` returns stored reports. With the env unset every `/__dbg/*` path is 404. Test both modes with the fake req/res pattern of Task 1.3.
-- [ ] tvfix.js: when the gateway answers `/__dbg/cmd` (probe once at install; 404 means off), poll it every 1 s; run each `js` with `(0, eval)`, report `{ id, ok, value | error }` (value JSON-stringified, max 200 KB). Also report every `keydown` (code, action, defaultPrevented) and `window.onerror`. A built-in command `snapshot` reports `{ url, innerWidth, innerHeight, devicePixelRatio, html: document.documentElement.outerHTML }` (scripts stripped) for desktop re-rendering.
-- [ ] `scripts/tv-dbg.js` (Node, no deps): `eval <site> '<js>'` posts a command to `http://<gateway>:<port>/__dbg/cmd`, waits up to 10 s for the matching report, prints its value; `tail <site>` streams reports; `snapshot <site> <out.png>` takes a `snapshot`, renders the HTML with a `<base href>` of the gateway origin at the reported viewport using the `agent-browser` skill, and saves the PNG (approximate: no video plane, no TV overscan).
-- [ ] Verify: `node gateway/test.js` prints `gateway tests: ok`; locally `TVFIX_DEBUG=1 PORT=18090 SHEYDA_PORT=18091 node gateway/server.js &`, open `http://127.0.0.1:18091/` in agent-browser, then `GATEWAY=http://127.0.0.1:18090 node scripts/tv-dbg.js eval sheyda 'location.port'` prints `"18091"`; without `TVFIX_DEBUG`, `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18091/__dbg/cmd` prints `404`.
-- [ ] Commit: `feat(gateway): env-gated debug channel for the TV`
+- [x] Gateway, only when env `TVFIX_DEBUG=1` (off by default: anyone on the LAN could drive it): `POST /__dbg/report` stores the JSON body in a per-site ring buffer (last 200) and appends it to `gateway-debug.log` next to `server.js`; `GET /__dbg/cmd` returns and clears the queued commands for that site (`[]` when none); `POST /__dbg/cmd` (from 127.0.0.1 or the LAN) queues `{ id, js }`; `GET /__dbg/reports?since=<id>` returns stored reports. With the env unset every `/__dbg/*` path is 404. Test both modes with the fake req/res pattern of Task 1.3.
+- [x] tvfix.js: when the gateway answers `/__dbg/cmd` (probe once at install; 404 means off), poll it every 1 s; run each `js` with `(0, eval)`, report `{ id, ok, value | error }` (value JSON-stringified, max 200 KB). Also report every `keydown` (code, action, defaultPrevented) and `window.onerror`. A built-in command `snapshot` reports `{ url, innerWidth, innerHeight, devicePixelRatio, html: document.documentElement.outerHTML }` (scripts stripped) for desktop re-rendering.
+- [x] `scripts/tv-dbg.js` (Node, no deps): `eval <site> '<js>'` posts a command to `http://<gateway>:<port>/__dbg/cmd`, waits up to 10 s for the matching report, prints its value; `tail <site>` streams reports; `snapshot <site> <out.png>` takes a `snapshot`, renders the HTML with a `<base href>` of the gateway origin at the reported viewport using the `agent-browser` skill, and saves the PNG (approximate: no video plane, no TV overscan).
+- [x] Verify: `node gateway/test.js` prints `gateway tests: ok`; locally `TVFIX_DEBUG=1 PORT=18090 SHEYDA_PORT=18091 node gateway/server.js &`, open `http://127.0.0.1:18091/` in agent-browser, then `GATEWAY=http://127.0.0.1:18090 node scripts/tv-dbg.js eval sheyda 'location.port'` prints `"18091"`; without `TVFIX_DEBUG`, `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18091/__dbg/cmd` prints `404`.
+- [x] Commit: `feat(gateway): env-gated debug channel for the TV`
 
 ### Verification
-- [ ] `node gateway/test.js` prints `gateway tests: ok`.
-- [ ] The four curl checks of Task 1.3 pass against a local `PORT=18090 SHEYDA_PORT=18091` run.
-- [ ] Nothing is deployed yet: `ssh personal-mac 'ls ~/filimo-tv'` still lists no `tvfix.js`.
+- [x] `node gateway/test.js` prints `gateway tests: ok`.
+- [x] The four curl checks of Task 1.3 pass against a local `PORT=18090 SHEYDA_PORT=18091` run.
+- [x] Nothing is deployed yet: `ssh personal-mac 'ls ~/filimo-tv'` still lists no `tvfix.js`.
 
 ## Phase 2: tvfix.js (pure logic first, then DOM wiring)
 
@@ -161,9 +161,9 @@ The gateway (`gateway/server.js`) becomes a two-site proxy in one process: Filim
 - [x] Commit: `feat(tvfix): Back, media keys, focusable controls and focus ring`
 
 ### Verification
-- [ ] `node gateway/test.js` prints `gateway tests: ok` and covers Sheyda routes and rewrites, injection for both sites, `keyAction`, `exitPlan`, `nextFocus`, `shouldFallback`, `launcherAction`.
-- [ ] `git status --short -- . ':!docs/plans'` is clean; `git log --oneline main..HEAD` shows one commit per task.
-- [ ] Still nothing deployed and nothing installed on the TV.
+- [x] `node gateway/test.js` prints `gateway tests: ok` and covers Sheyda routes and rewrites, injection for both sites, `keyAction`, `exitPlan`, `nextFocus`, `shouldFallback`, `launcherAction`.
+- [x] `git status --short -- . ':!docs/plans'` is clean; `git log --oneline main..HEAD` shows one commit per task.
+- [x] Still nothing deployed and nothing installed on the TV.
 
 ## Phase 3: On the TV: probes, BEFORE capture, deploy, tuning, bug reproduction
 
@@ -286,7 +286,7 @@ The gateway (`gateway/server.js`) becomes a two-site proxy in one process: Filim
 
 | Error | Attempt | Resolution |
 |---|---|---|
-| _(none yet)_ | | |
+| Task 1.6 Verify as written (`GATEWAY=http://127.0.0.1:18090 node scripts/tv-dbg.js eval sheyda 'location.port'`) printed `fetch failed`: the Sheyda address is derived as GATEWAY's host on port 8091 (the `scripts/gateways.sh` rule), and nothing listens on 127.0.0.1:8091 | 1 | `tv-dbg.js` honours `GATEWAY_SHEYDA`; rerun with `GATEWAY_SHEYDA=http://127.0.0.1:18091` added printed `"18091"` |
 
 ## Findings
 

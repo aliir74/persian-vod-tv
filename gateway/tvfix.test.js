@@ -187,3 +187,52 @@ const press = (calls, keyCode, type = 'keydown') => {
   assert.ok(/\[data-tvfix-focus\]\s*\{[^}]*outline: 4px solid #fff !important/.test(style.textContent), 'tvfix focus rule');
   assert.ok(/(^|\})\s*:focus-visible\s*\{/.test(style.textContent), ':focus-visible is its own rule');
 }
+
+// Task 1.6: debug client (only when the gateway answers /__dbg/cmd)
+{
+  const xhrs = [];
+  function FakeXHR() { this.headers = {}; xhrs.push(this); }
+  FakeXHR.prototype.open = function (method, url) { this.method = method; this.url = url; };
+  FakeXHR.prototype.setRequestHeader = function (k, v) { this.headers[k] = v; };
+  FakeXHR.prototype.send = function (body) { this.body = body; };
+  const answer = (x, status, text) => { x.status = status; x.responseText = text; x.onload(); };
+
+  // off: the probe gets 404, nothing polls
+  {
+    const { win, calls } = fakeWin('/', false);
+    win.XMLHttpRequest = FakeXHR;
+    xhrs.length = 0;
+    T.install(win, 'sheyda');
+    const probe = xhrs.find((x) => x.url === '/__dbg/cmd');
+    assert.ok(probe && probe.method === 'GET', 'probes /__dbg/cmd once at install');
+    const timersBefore = calls.timers.length;
+    answer(probe, 404, 'not found');
+    assert.strictEqual(calls.timers.length, timersBefore, 'no polling when off');
+    press(calls, 37);
+    assert.ok(!xhrs.some((x) => x.url === '/__dbg/report'), 'no reports when off');
+  }
+  // on: commands run and report back
+  {
+    const { win, calls } = fakeWin('/', false);
+    win.XMLHttpRequest = FakeXHR;
+    win.JSON = JSON;
+    xhrs.length = 0;
+    T.install(win, 'sheyda');
+    const probe = xhrs.find((x) => x.url === '/__dbg/cmd');
+    answer(probe, 200, JSON.stringify([{ id: 'a', js: '6 * 7' }, { id: 'b', js: 'throw new Error("boom")' }]));
+    const reports = () => xhrs.filter((x) => x.url === '/__dbg/report' && x.method === 'POST').map((x) => JSON.parse(x.body));
+    const a = reports().find((r) => r.id === 'a');
+    assert.deepStrictEqual([a.ok, a.value], [true, '42']);
+    const b = reports().find((r) => r.id === 'b');
+    assert.strictEqual(b.ok, false);
+    assert.match(b.error, /boom/);
+    const poll = calls.timers.find((t) => t.ms === 1000);
+    assert.ok(poll, 'polls every second when on');
+    poll.fn();
+    assert.strictEqual(xhrs.filter((x) => x.url === '/__dbg/cmd').length, 2, 'poll asks again');
+    press(calls, 37);
+    calls.timers.filter((t) => t.ms === 0).forEach((t) => t.fn());
+    const key = reports().find((r) => r.type === 'key');
+    assert.ok(key && key.code === 37 && key.action === 'defer' && key.defaultPrevented === false, 'keydown is reported');
+  }
+}
