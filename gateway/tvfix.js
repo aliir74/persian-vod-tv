@@ -117,7 +117,11 @@
       closeOverlay: closeOverlayDefault,
       siteFocus: null,
       focusable: FOCUSABLE,
-      playButton: null
+      playButton: null,
+      // Ali's pick (2026-12-02, option B): Sheyda sizes text in rem from a 16px root, which reads
+      // too small on a 1920x1080 TV. 20px scales all text and spacing by 125%; the side-menu labels
+      // then wrap, so keep them on one line.
+      css: 'html { font-size: 20px !important; }\nnav a, nav a * { white-space: nowrap !important; }\n'
     }
   };
   var MEDIA_NAMES = ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaRewind', 'MediaFastForward'];
@@ -456,7 +460,7 @@
     // Two rules: Chromium below 86 drops a combined rule whole, as it does not know :focus-visible.
     var style = doc.createElement('style');
     style.id = 'tvfix-style';
-    style.textContent = '[data-tvfix-focus] {' + RING + '}\n:focus-visible {' + RING + '}\n';
+    style.textContent = '[data-tvfix-focus] {' + RING + '}\n:focus-visible {' + RING + '}\n' + (adapter.css || '');
     (doc.head || doc.documentElement).appendChild(style);
 
     // document.body is null while this runs in <head>, so watch the root element.

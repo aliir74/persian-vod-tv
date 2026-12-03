@@ -186,6 +186,15 @@ const press = (calls, keyCode, type = 'keydown') => {
   assert.ok(style && style.id === 'tvfix-style', 'focus ring style added');
   assert.ok(/\[data-tvfix-focus\]\s*\{[^}]*outline: 4px solid #fff !important/.test(style.textContent), 'tvfix focus rule');
   assert.ok(/(^|\})\s*:focus-visible\s*\{/.test(style.textContent), ':focus-visible is its own rule');
+  // Ali's pick (2026-12-02, option B): Sheyda text 125% (16px root to 20px), side-menu labels on one line.
+  assert.ok(/html\s*\{\s*font-size:\s*20px !important/.test(style.textContent), 'Sheyda root font is 20px');
+  assert.ok(/nav a, nav a \*\s*\{\s*white-space:\s*nowrap !important/.test(style.textContent), 'Sheyda menu labels stay on one line');
+}
+{
+  const { win, calls } = fakeWin('/fa', false);
+  T.install(win, 'filimo');
+  const style = calls.appended.find((el) => el.tagName === 'style');
+  assert.ok(!/font-size/.test(style.textContent), 'Filimo text size untouched');
 }
 
 // Task 1.6: debug client (only when the gateway answers /__dbg/cmd)
