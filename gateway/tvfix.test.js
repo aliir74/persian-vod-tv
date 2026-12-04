@@ -213,6 +213,15 @@ assert.strictEqual(T.shouldFallback({}), true);
   f.closeOverlay({ id: '', classList: { contains: (c) => c === 'vjs-lock-showing' && lock, remove: () => { lock = false; } } }, {});
   assert.strictEqual(lock, false, 'video.js menus still close the default way');
 }
+// Found on the TV (Sheyda player, 2026-12-04): Back on the quality dialog left the player.
+// The dialog has build-hashed classes and closes with its own "بستن" button.
+{
+  const s = T.ADAPTERS.sheyda;
+  assert.strictEqual(s.closeText, 'بستن', 'a visible Close button counts as an open overlay');
+  let clicks = 0;
+  s.closeOverlay({ tagName: 'BUTTON', textContent: ' بستن ', classList: { contains: () => false }, click() { clicks += 1; } }, {});
+  assert.strictEqual(clicks, 1, 'Back clicks the dialog\'s own Close button');
+}
 // Found on the TV (Filimo player, 2026-12-02): the fallback stopped on the time labels, the
 // progress bar and the text span inside a button. Only things that do something on Enter count.
 const el = (className, tagName) => ({ className, tagName: tagName || 'DIV' });
