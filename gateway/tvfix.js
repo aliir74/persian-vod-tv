@@ -1,0 +1,688 @@
+// Remote-control fixes for the vendors' TV sites, injected by gateway/server.js into every HTML page
+// (right after <head>, ahead of the site's scripts). ES5, no build. In Node it only exports the pure
+// functions for gateway/tvfix.test.js; in the browser it installs itself for the site named in its
+// data-site attribute.
+'use strict';
+(function () {
+  var KEYS = {
+    Back: 10009, Enter: 13, Left: 37, Up: 38, Right: 39, Down: 40,
+    MediaPlayPause: 10252, MediaPlay: 415, MediaPause: 19, MediaStop: 413, MediaRewind: 412, MediaFastForward: 417
+  };
+  var DIRS = { 37: 'left', 38: 'up', 39: 'right', 40: 'down' };
+  var MEDIA = [KEYS.MediaPlayPause, KEYS.MediaPlay, KEYS.MediaPause, KEYS.MediaStop, KEYS.MediaRewind, KEYS.MediaFastForward];
+
+  // The site's home screen: Back there exits the app.
+  var HOME = { filimo: /^\/[a-z]{2}\/?$/, sheyda: /^\/?$/ };
+
+  function isHome(site, pathname, search) {
+    return !!HOME[site] && HOME[site].test(pathname) && !search;
+  }
+
+  // state: { site, pathname, search, overlayOpen, hasVideo, paused, fixFocus }
+  function keyAction(keyCode, state) {
+    if (keyCode === KEYS.Back) {
+      if (state.overlayOpen) return { do: 'close-overlay' };
+      if (isHome(state.site, state.pathname, state.search)) return { do: 'exit' };
+      return { do: 'back' };
+    }
+    if (MEDIA.indexOf(keyCode) !== -1) {
+      if (!state.hasVideo) return { do: 'swallow' };
+      if (keyCode === KEYS.MediaPlayPause) return { do: state.paused ? 'play' : 'pause' };
+      if (keyCode === KEYS.MediaPlay) return { do: 'play' };
+      if (keyCode === KEYS.MediaPause) return { do: 'pause' };
+      if (keyCode === KEYS.MediaStop) return { do: 'stop' };
+      if (keyCode === KEYS.MediaRewind) return { do: 'seek', delta: -10 };
+      return { do: 'seek', delta: 10 };
+    }
+    if (DIRS[keyCode] || keyCode === KEYS.Enter) {
+      // The fallback only works in the player or an open menu/dialog; browse pages keep the site's
+      // own navigation, and a fallback focus left over from the player is dropped.
+      if (state.noFallback || (!state.hasVideo && !state.overlayOpen)) return state.fixFocus ? { do: 'release' } : null;
+      if (keyCode === KEYS.Enter) return state.fixFocus ? { do: 'click' } : null;
+      return { do: state.fixFocus ? 'move' : 'defer', dir: DIRS[keyCode] };
+    }
+    return null;
+  }
+
+  // Clamps to [0, duration]; a live stream (duration NaN or Infinity) has no upper bound.
+  function seekTarget(current, duration, delta) {
+    var t = current + delta;
+    if (isFinite(duration) && t > duration) t = duration;
+    return t < 0 ? 0 : t;
+  }
+
+  // action: a media action from keyAction. goBack leaves the player (Stop).
+  function applyMedia(video, action, goBack) {
+    if (action.do === 'play') video.play();
+    else if (action.do === 'pause') video.pause();
+    else if (action.do === 'seek') video.currentTime = seekTarget(video.currentTime, video.duration, action.delta);
+    else if (action.do === 'stop') { video.pause(); goBack(); }
+  }
+
+  // Ordered exit attempts. The launcher sits one history entry before the first gateway page and
+  // exits the app when it is shown again. navigation.currentEntry.index is expected to count only
+  // same-origin entries (first gateway page = 0), so the delta is -(navIndex + 1); without that API,
+  // walk back to the first entry.
+  function exitPlan(o) {
+    var plan = [];
+    if (o.hasTizen) plan.push({ how: 'tizen' });
+    var delta = typeof o.navIndex === 'number' ? -(o.navIndex + 1) : -(o.historyLength - 1);
+    if (delta < 0) plan.push({ how: 'history', delta: delta });
+    plan.push({ how: 'close' });
+    return plan;
+  }
+
+  function centre(r) {
+    return { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
+  }
+
+  // Index of the nearest rectangle whose centre lies strictly in direction dir from the centre of
+  // from, scored primaryDistance + 2 * crossAxisDistance; -1 when none. Geometric, so RTL needs
+  // no special case.
+  function nextFocus(from, rects, dir) {
+    var c = centre(from);
+    var best = -1;
+    var bestScore = Infinity;
+    for (var i = 0; i < rects.length; i++) {
+      var p = centre(rects[i]);
+      var dx = p.x - c.x;
+      var dy = p.y - c.y;
+      var primary;
+      var cross;
+      if (dir === 'left') { primary = -dx; cross = dy; }
+      else if (dir === 'right') { primary = dx; cross = dy; }
+      else if (dir === 'up') { primary = -dy; cross = dx; }
+      else { primary = dy; cross = dx; }
+      if (!(primary > 0)) continue;
+      var score = primary + 2 * Math.abs(cross);
+      if (score < bestScore) { bestScore = score; best = i; }
+    }
+    return best;
+  }
+
+  // After an arrow key the site had its chance: no class change, no focus change and no scroll
+  // means its own navigation did nothing, so tvfix moves focus itself.
+  // Elements the fallback may focus: not read-only labels, the progress bar (media keys seek)
+  // or the text span inside a button (its button is the target).
+  var NOT_TARGET = /(^|\s)(vjs-time-control|vjs-progress-control|vjs-control-text)(\s|$)/;
+  function isTarget(el) {
+    if (NOT_TARGET.test(String(el.className || ''))) return false;
+    return !(el.closest && el.closest('.vjs-progress-control'));
+  }
+
+  function shouldFallback(seen) {
+    return !seen.classMutations && !seen.activeChanged && !seen.scrolled;
+  }
+
+  var KEYBOARD = '.tvfix-search .keyControlWrapper ul.selectableRow';
+  var KEYBOARD_CSS = [
+    KEYBOARD + ' { display: grid; gap: 10px; width: 900px; margin: 14px auto 0; padding: 0; list-style: none; }',
+    KEYBOARD + ':nth-of-type(1) { grid-template-columns: repeat(11, 1fr); grid-auto-rows: 64px; direction: rtl; font-size: 32px; }',
+    KEYBOARD + ':nth-of-type(2), ' + KEYBOARD + ':nth-of-type(3) { grid-template-columns: repeat(10, 1fr); grid-auto-rows: 56px; direction: ltr; font-size: 26px; }',
+    KEYBOARD + ' li { display: block; margin: 0; padding: 0; }',
+    KEYBOARD + ' button { width: 100%; height: 100%; margin: 0; padding: 0; border-radius: 10px; background-color: #2c2c2c; color: #eee; display: flex; align-items: center; justify-content: center; }',
+    KEYBOARD + ' button span { font-size: inherit; color: inherit; }',
+    KEYBOARD + ' button.activeItem { background-color: #fdb913 !important; color: #111 !important; transform: scale(1.08); }',
+    KEYBOARD + ' .backSpaceButton, ' + KEYBOARD + ' .spaceButton { background-size: 40% !important; background-repeat: no-repeat !important; background-position: center !important; }'
+  ].join('\n') + '\n';
+
+  // Arrow inside the search keyboard. keys: the key elements; rowOf(key): its row element.
+  // 'moved' (ours), 'edge' (nothing that way, swallow), 'out' (Up above the top row or Down below
+  // the last: Filimo moves to the search box or results), null (active item is not a key).
+  function keyboardNav(doc, dir, keys, rowOf) {
+    var cur = doc.querySelector('.activeItem');
+    if (!cur || keys.indexOf(cur) < 0) return null;
+    var box = cur.getBoundingClientRect();
+    var mid = (box.top + box.bottom) / 2;
+    var others = keys.filter(function (k) {
+      if (k === cur) return false;
+      if (dir === 'up' || dir === 'down') return true;
+      var r = k.getBoundingClientRect(); // Left/Right never leave the line (T must not jump to غ)
+      return r.top < mid && r.bottom > mid;
+    });
+    var i = nextFocus(box, others.map(function (k) { return k.getBoundingClientRect(); }), dir);
+    if (i < 0) return dir === 'up' || dir === 'down' ? 'out' : 'edge';
+    moveActive(cur, others[i], rowOf, keys);
+    return 'moved';
+  }
+
+  // Move Filimo's focus classes from cur to next as its own navigation does: one activeRow, one
+  // activeItem, and one lastActive per row (the row's remembered position for Up and Down).
+  function moveActive(cur, next, rowOf, keys) {
+    var from = rowOf(cur);
+    var to = rowOf(next);
+    if (from === to) {
+      cur.classList.remove('activeItem', 'lastActive');
+    } else {
+      cur.classList.remove('activeItem');
+      if (from) from.classList.remove('activeRow');
+      to.classList.add('activeRow');
+      keys.forEach(function (k) { if (rowOf(k) === to) k.classList.remove('lastActive'); });
+    }
+    next.classList.add('activeItem', 'lastActive');
+  }
+
+  // Episode memory for Filimo's series page (Ali, 2026-12-03). Back from an episode rebuilds the
+  // page with focus on the top button and the row at its start; tvfix returns to the episode last
+  // opened. A tile is known by the movie id in its image URL.
+  var EPISODES_MAX = 200;
+  function episodeKey(html) {
+    var m = /mov_(\d+)_/.exec(String(html || ''));
+    return m ? 'mov_' + m[1] : null;
+  }
+  function rememberEpisode(list, key) {
+    var out = [key];
+    (list || []).forEach(function (k) { if (k !== key && out.length < EPISODES_MAX) out.push(k); });
+    return out;
+  }
+  // Index in keys of the most recently opened episode that is on this page, or -1.
+  function pickEpisode(list, keys) {
+    var all = list || [];
+    for (var i = 0; i < all.length; i++) {
+      var at = keys.indexOf(all[i]);
+      if (at >= 0) return at;
+    }
+    return -1;
+  }
+  // Filimo's row offset for tile i (its left/right code keeps one tile before the focused one).
+  function rowOffset(i, stride) {
+    return i > 1 ? '-' + Math.round((i - 1) * stride) + 'px' : '0px';
+  }
+
+  // Per-site selectors. Start values; Task 3.3 tunes them on the TV.
+  var FOCUSABLE = '[role=button],[role=menuitem],[role=menuitemradio],[role=option],[role=tab],' +
+    '.vjs-control,.vjs-menu-item,button,a[href],input,select,textarea';
+  var ADAPTERS = {
+    filimo: {
+      // Filimo's own Back leaves the player even with its subtitle menu open (chunk 6, keyCode
+      // 10009 calls its goBack). A click on the menu's backdrop is how Filimo closes it.
+      overlay: ['#subtitle-menu', '.vjs-menu.vjs-lock-showing', '[role=dialog]', '[aria-modal=true]'],
+      closeOverlay: function (el, win) {
+        if (el && el.id === 'subtitle-menu') return el.click();
+        return closeOverlayDefault(el, win);
+      },
+      siteFocus: '.activeItem, .active-item',
+      // Filimo moves its own .active-item through every page and player zone; a second focus would
+      // fight it (seen on the TV, 2026-12-02).
+      fallback: false,
+      // The focused search box opens the TV's system keyboard over half the screen, though Filimo
+      // draws its own letter keys (seen on the TV, 2026-12-02). Read-only keeps it shut; Filimo's
+      // keys set the value through React and still type.
+      fixInputs: function (doc) {
+        var box = doc.getElementById('searchInput');
+        // Scopes the keyboard CSS below to the search page.
+        var root = doc.documentElement;
+        if (root && root.classList) root.classList[box ? 'add' : 'remove']('tvfix-search');
+        if (!box || box.readOnly) return;
+        box.readOnly = true;
+        if (doc.activeElement === box) box.blur();
+      },
+      // Search keyboard, option A (Ali, 2026-12-02): Filimo lays its keys out as three long rows
+      // and, on this right-to-left page, shows A-Z and 0-9 backwards. KEYBOARD_CSS makes a centred
+      // grid; keyboardNav moves Filimo's own classes by position on screen.
+      keyboardNav: keyboardNav,
+      keyboardKeys: KEYBOARD + ' button.selectableItem',
+      // Episode tiles say "قسمت <n>"; a film page's recommendation tiles never do.
+      episodes: { page: /^\/[a-z]{2}\/m\//, tiles: '.horizontal-list .videoItem', episode: /قسمت\s*[0-9۰-۹]/ },
+      css: KEYBOARD_CSS,
+      focusable: FOCUSABLE,
+      playButton: null
+    },
+    sheyda: {
+      overlay: ['[role=dialog]', '[aria-modal=true]'],
+      closeOverlay: closeOverlayDefault,
+      siteFocus: null,
+      focusable: FOCUSABLE,
+      playButton: null,
+      // Ali's pick (2026-12-02, option B): Sheyda sizes text in rem from a 16px root, which reads
+      // too small on a 1920x1080 TV. 20px scales all text and spacing by 125%; the side-menu labels
+      // then wrap, so keep them on one line.
+      css: 'html { font-size: 20px !important; }\nnav a, nav a * { white-space: nowrap !important; }\n'
+    }
+  };
+  var MEDIA_NAMES = ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaRewind', 'MediaFastForward'];
+  var VERSION = '0.2.0';
+  var DEFER_MS = 80;
+  var EXIT_STEP_MS = 500;
+  var MARK_DEBOUNCE_MS = 200;
+  var DEBUG_POLL_MS = 1000;
+  var DEBUG_VALUE_MAX = 200 * 1024;
+  var SNAPSHOT_MAX = 5 * 1024 * 1024;
+  var RING = 'outline: 4px solid #fff !important; outline-offset: 3px !important; ' +
+    'box-shadow: 0 0 0 8px rgba(0,0,0,.55) !important;';
+
+  // A video.js menu closes when its lock class goes; anything else gets an Escape key.
+  function closeOverlayDefault(el, win) {
+    if (!el) return;
+    if (el.classList && el.classList.contains('vjs-lock-showing')) { el.classList.remove('vjs-lock-showing'); return; }
+    try {
+      var target = win.document.activeElement || el;
+      target.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    } catch (e) { /* old engine */ }
+  }
+
+  function toArray(list) {
+    return Array.prototype.slice.call(list || []);
+  }
+
+  function install(win, site) {
+    if (win.__tvfix) return win.__tvfix;
+    var doc = win.document;
+    var adapter = ADAPTERS[site] || ADAPTERS.sheyda;
+    var fixFocus = false;
+    var focused = null;
+    var handled = {};
+    var scrolls = 0;
+    var markTimer = null;
+    var dbgOn = false;
+    var dbgEarly = [];
+
+    function rectOf(el) {
+      return el.getBoundingClientRect();
+    }
+
+    function connected(el) {
+      return !!el && doc.documentElement.contains(el);
+    }
+
+    function visible(el) {
+      if (!el || !el.getBoundingClientRect) return false;
+      var r = rectOf(el);
+      if (!(r.width > 0 && r.height > 0)) return false;
+      if (r.right <= 0 || r.bottom <= 0 || r.left >= win.innerWidth || r.top >= win.innerHeight) return false;
+      var cs = win.getComputedStyle(el);
+      return cs.visibility !== 'hidden' && cs.display !== 'none';
+    }
+
+    function findOverlay() {
+      for (var i = 0; i < adapter.overlay.length; i++) {
+        var els = toArray(doc.querySelectorAll(adapter.overlay[i]));
+        for (var j = 0; j < els.length; j++) if (visible(els[j])) return els[j];
+      }
+      return null;
+    }
+
+    // The playing video: a connected <video> that covers at least half the viewport.
+    function findVideo() {
+      var vids = toArray(doc.querySelectorAll('video'));
+      var half = win.innerWidth * win.innerHeight / 2;
+      for (var i = 0; i < vids.length; i++) {
+        if (!connected(vids[i])) continue;
+        var r = rectOf(vids[i]);
+        var w = Math.min(r.right, win.innerWidth) - Math.max(r.left, 0);
+        var h = Math.min(r.bottom, win.innerHeight) - Math.max(r.top, 0);
+        if (w > 0 && h > 0 && w * h >= half) return vids[i];
+      }
+      return null;
+    }
+
+    function readState() {
+      var v = findVideo();
+      return {
+        site: site, pathname: win.location.pathname, search: win.location.search,
+        overlayOpen: !!findOverlay(), hasVideo: !!v, paused: v ? !!v.paused : false, fixFocus: fixFocus,
+        noFallback: adapter.fallback === false
+      };
+    }
+
+    function exitApp() {
+      var nav = win.navigation;
+      var plan = exitPlan({
+        hasTizen: !!(win.tizen && win.tizen.application),
+        navIndex: nav && nav.currentEntry ? nav.currentEntry.index : undefined,
+        historyLength: win.history.length
+      });
+      var i = 0;
+      // Each later attempt runs only if the page is still alive EXIT_STEP_MS after the one before.
+      function next() {
+        if (i >= plan.length) return;
+        var step = plan[i++];
+        try {
+          if (step.how === 'tizen') win.tizen.application.getCurrentApplication().exit();
+          else if (step.how === 'history') win.history.go(step.delta);
+          else win.close();
+        } catch (e) { /* try the next way */ }
+        win.setTimeout(next, EXIT_STEP_MS);
+      }
+      next();
+    }
+
+    function setFocus(el) {
+      if (focused && focused !== el && focused.removeAttribute) focused.removeAttribute('data-tvfix-focus');
+      el.setAttribute('data-tvfix-focus', '');
+      try { el.focus(); } catch (e) { /* not focusable */ }
+      if (el.scrollIntoView) { try { el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e2) { /* old engine */ } }
+      focused = el;
+      fixFocus = true;
+    }
+
+    function leaveFixFocus() {
+      if (focused && focused.removeAttribute) {
+        focused.removeAttribute('data-tvfix-focus');
+        try { focused.blur(); } catch (e) { /* gone */ }
+      }
+      focused = null;
+      fixFocus = false;
+    }
+
+    function viewportCentre() {
+      var x = win.innerWidth / 2;
+      var y = win.innerHeight / 2;
+      return { left: x, top: y, right: x, bottom: y };
+    }
+
+    // Where the site's own focus is: its highlight class, else tvfix's last element, else the centre.
+    function startRect() {
+      var el = adapter.siteFocus ? doc.querySelector(adapter.siteFocus) : null;
+      if (visible(el)) return rectOf(el);
+      if (connected(focused)) return rectOf(focused);
+      return viewportCentre();
+    }
+
+    function pick(from, dir) {
+      var els = toArray(doc.querySelectorAll(adapter.focusable + ',[tabindex="0"]')).filter(function (el) {
+        return !el.disabled && isTarget(el) && visible(el);
+      });
+      var i = nextFocus(from, els.map(rectOf), dir);
+      return i < 0 ? null : els[i];
+    }
+
+    // Arrow in site-focus mode: let the site act, then take over only if nothing changed.
+    function deferArrow(dir) {
+      var before = doc.activeElement;
+      var sx = win.scrollX;
+      var sy = win.scrollY;
+      var scrollsBefore = scrolls;
+      var classMutations = 0;
+      var mo = new win.MutationObserver(function (records) { classMutations += records.length; });
+      try { mo.observe(doc.documentElement, { attributes: true, attributeFilter: ['class'], subtree: true }); } catch (e) { /* no root */ }
+      win.setTimeout(function () {
+        if (mo.takeRecords) classMutations += mo.takeRecords().length;
+        mo.disconnect();
+        var seen = {
+          classMutations: classMutations,
+          activeChanged: doc.activeElement !== before,
+          scrolled: scrolls !== scrollsBefore || win.scrollX !== sx || win.scrollY !== sy
+        };
+        if (!shouldFallback(seen)) return;
+        var el = pick(startRect(), dir);
+        if (el) setFocus(el);
+      }, DEFER_MS);
+    }
+
+    function perform(action) {
+      var what = action.do;
+      if (what === 'close-overlay') return adapter.closeOverlay(findOverlay(), win);
+      if (what === 'exit') return exitApp();
+      if (what === 'back') return win.history.back();
+      if (what === 'click') { if (focused) focused.click(); return; }
+      if (what === 'play' || what === 'pause' || what === 'seek' || what === 'stop') {
+        var btn = adapter.playButton && (what === 'play' || what === 'pause') ? doc.querySelector(adapter.playButton) : null;
+        if (btn) return btn.click();
+        var v = findVideo();
+        if (v) applyMedia(v, action, function () { win.history.back(); });
+      }
+      // swallow: nothing to do
+    }
+
+    function onKeyDown(e) {
+      var code = e.keyCode;
+      if (code === KEYS.Enter && adapter.episodes) rememberOpened();
+      // Counted on the page it was pressed on: Back from the player lands before the reset.
+      if (win.location.pathname === visitPath) keysThisVisit += 1;
+      if (code === KEYS.Back && fixFocus) leaveFixFocus();
+      if (adapter.keyboardNav && DIRS[code]) {
+        var keys = toArray(doc.querySelectorAll(adapter.keyboardKeys));
+        var res = adapter.keyboardNav(doc, DIRS[code], keys, function (k) { return k.closest('ul'); });
+        if (res === 'moved' || res === 'edge') {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          handled[code] = true;
+          return;
+        }
+      }
+      var action = keyAction(code, readState());
+      if (dbgOn) {
+        // After dispatch, so defaultPrevented shows what the site did with the key.
+        win.setTimeout(function () {
+          dbgSend({ type: 'key', code: code, action: action ? action.do : null, defaultPrevented: !!e.defaultPrevented });
+        }, 0);
+      }
+      if (!action) return;
+      if (action.do === 'release') return leaveFixFocus(); // the site gets this key
+      if (action.do === 'defer') return deferArrow(action.dir);
+      if (action.do === 'move') {
+        var from = connected(focused) ? rectOf(focused) : startRect();
+        var el = pick(from, action.dir);
+        // Nothing further that way: hand focus back to the site and let it have this key.
+        if (!el) return leaveFixFocus();
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        handled[code] = true;
+        return setFocus(el);
+      }
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      handled[code] = true;
+      perform(action);
+    }
+
+    function onKeyUp(e) {
+      if (!handled[e.keyCode]) return;
+      delete handled[e.keyCode];
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+
+    // Make controls reachable: tabindex="0" on focusable matches, and on pointer-cursor elements
+    // inside the player or an open overlay. Elements that already carry a tabindex keep it
+    // (Filimo's on-screen pad uses -1 on purpose).
+    function markFocusables() {
+      markTimer = null;
+      var els = toArray(doc.querySelectorAll(adapter.focusable));
+      var v = findVideo();
+      var roots = [v && (v.closest ? v.closest('.video-js') || v.parentElement : v.parentElement), findOverlay()];
+      roots.forEach(function (root) {
+        if (!root) return;
+        toArray(root.querySelectorAll('*')).forEach(function (el) {
+          if (win.getComputedStyle(el).cursor === 'pointer') els.push(el);
+        });
+      });
+      els.forEach(function (el) {
+        if (isTarget(el) && !el.hasAttribute('tabindex')) el.setAttribute('tabindex', '0');
+      });
+    }
+
+    // Episode memory (Filimo series page): remember the tile opened with Enter, and on each visit to
+    // a series page put Filimo's focus back on it once Filimo has set its own first focus.
+    var EPISODES_KEY = 'tvfix.episodes';
+    var RESTORE_DELAY_MS = 600; // Filimo sets its first focus about 500 ms after the data lands
+    var RETRY_MS = 200;
+    var RETRY_MAX = 25; // Filimo's first focus is a class change, which the observer below never sees
+    var visitPath = null;
+    var restoreState = 'idle'; // idle | waiting | done, per visit to a series page
+    var retries = 0;
+    var retryTimer = null;
+    var keysThisVisit = 0; // any key on the page means the viewer took over: no restore
+    function loadEpisodes() {
+      try { return JSON.parse(win.localStorage.getItem(EPISODES_KEY) || '[]'); } catch (e) { return []; }
+    }
+    function episodeTiles() {
+      return toArray(doc.querySelectorAll(adapter.episodes.tiles)).filter(function (t) {
+        return adapter.episodes.episode.test(t.textContent || '');
+      });
+    }
+    function tileRow(el) {
+      return el.closest('.selectableRow');
+    }
+    function rememberOpened() {
+      if (!adapter.episodes.page.test(win.location.pathname)) return;
+      var cur = doc.querySelector('.activeItem');
+      if (!cur || episodeTiles().indexOf(cur) < 0) return;
+      var key = episodeKey(cur.innerHTML);
+      if (!key) return;
+      try { win.localStorage.setItem(EPISODES_KEY, JSON.stringify(rememberEpisode(loadEpisodes(), key))); } catch (e) { /* storage off */ }
+    }
+    function restoreEpisode() {
+      var tiles = episodeTiles();
+      var cur = doc.querySelector('.activeItem');
+      var i = pickEpisode(loadEpisodes(), tiles.map(function (t) { return episodeKey(t.innerHTML); }));
+      // The viewer already pressed a key here, or nothing to go back to.
+      if (!cur || keysThisVisit > 0 || i < 0 || tiles.indexOf(cur) >= 0) return;
+      moveActive(cur, tiles[i], tileRow, tiles);
+      var stride = tiles.length > 1 ? Math.abs(tiles[0].getBoundingClientRect().left - tiles[1].getBoundingClientRect().left) : 0;
+      tileRow(tiles[i]).style.marginRight = rowOffset(i, stride); // Filimo's row scroll (right-to-left)
+    }
+    function checkRestore() {
+      var path = win.location.pathname;
+      if (path !== visitPath) { visitPath = path; restoreState = 'idle'; retries = 0; keysThisVisit = 0; }
+      if (restoreState !== 'idle' || !adapter.episodes.page.test(path)) return;
+      if (episodeTiles().length < 1) return; // page still loading; new elements call this again
+      if (!doc.querySelector('.activeItem')) {
+        if (retryTimer === null && retries < RETRY_MAX) {
+          retries += 1;
+          retryTimer = win.setTimeout(function () { retryTimer = null; checkRestore(); }, RETRY_MS);
+        }
+        return;
+      }
+      restoreState = 'waiting';
+      win.setTimeout(function () {
+        if (win.location.pathname !== path) return;
+        restoreState = 'done';
+        restoreEpisode();
+      }, RESTORE_DELAY_MS);
+    }
+
+    function scheduleMark() {
+      if (adapter.fixInputs) adapter.fixInputs(doc); // at once, before the keyboard can open
+      if (adapter.episodes) checkRestore();
+      if (markTimer === null) markTimer = win.setTimeout(markFocusables, MARK_DEBOUNCE_MS);
+    }
+
+    // Debug channel, only when the gateway runs with TVFIX_DEBUG=1 (it answers 404 otherwise).
+    // Errors seen before the probe answers wait in dbgEarly.
+    function dbgSend(obj) {
+      if (!dbgOn) { if (dbgEarly.length < 50) dbgEarly.push(obj); return; }
+      try {
+        var x = new win.XMLHttpRequest();
+        x.open('POST', '/__dbg/report');
+        x.setRequestHeader('content-type', 'application/json');
+        x.send(JSON.stringify(obj));
+      } catch (e) { /* gateway gone */ }
+    }
+
+    function stringify(v, max) {
+      var out;
+      try { out = JSON.stringify(v); } catch (e) { out = String(v); }
+      if (out === undefined) out = 'undefined';
+      return out.length > max ? out.slice(0, max) : out;
+    }
+
+    // Page HTML for re-rendering on a desktop: scripts removed, CSSOM rules (styles added with
+    // insertRule are not in the markup) written into one <style>.
+    function snapshot() {
+      var html = '';
+      try {
+        var css = [];
+        toArray(doc.styleSheets).forEach(function (sheet) {
+          if (sheet.href) return;
+          try { css.push(toArray(sheet.cssRules).map(function (r) { return r.cssText; }).join('\n')); } catch (e) { /* cross-origin */ }
+        });
+        var root = doc.documentElement.cloneNode(true);
+        toArray(root.querySelectorAll('script,style')).forEach(function (el) { el.parentNode.removeChild(el); });
+        var st = doc.createElement('style');
+        st.textContent = css.join('\n');
+        var head = root.querySelector('head') || root;
+        head.appendChild(st);
+        html = root.outerHTML;
+      } catch (e2) { html = ''; }
+      return {
+        url: win.location.href, innerWidth: win.innerWidth, innerHeight: win.innerHeight,
+        devicePixelRatio: win.devicePixelRatio || 1, html: html
+      };
+    }
+
+    function runCommand(cmd) {
+      var reply = function (ok, v) {
+        var r = { type: 'eval', id: cmd.id, ok: ok };
+        if (ok) r.value = stringify(v, cmd.js === 'snapshot' ? SNAPSHOT_MAX : DEBUG_VALUE_MAX);
+        else r.error = String((v && v.stack) || v);
+        dbgSend(r);
+      };
+      if (cmd.js === 'snapshot') return reply(true, snapshot());
+      try {
+        var v = (0, eval)(cmd.js);
+        if (v && typeof v.then === 'function') v.then(function (x) { reply(true, x); }, function (err) { reply(false, err); });
+        else reply(true, v);
+      } catch (err) { reply(false, err); }
+    }
+
+    function pollDebug() {
+      var x = new win.XMLHttpRequest();
+      x.open('GET', '/__dbg/cmd');
+      x.onload = function () {
+        if (x.status !== 200) { dbgOn = false; dbgEarly = []; return; }
+        if (!dbgOn) {
+          dbgOn = true;
+          var early = dbgEarly;
+          dbgEarly = [];
+          early.forEach(dbgSend);
+        }
+        var cmds = [];
+        try { cmds = JSON.parse(x.responseText); } catch (e) { /* ignore */ }
+        cmds.forEach(runCommand);
+        win.setTimeout(pollDebug, DEBUG_POLL_MS);
+      };
+      x.onerror = function () { if (dbgOn) win.setTimeout(pollDebug, DEBUG_POLL_MS); };
+      x.send();
+    }
+
+    win.__tvfix = { site: site, version: VERSION, readState: readState, adapter: adapter };
+
+    if (win.tizen && win.tizen.tvinputdevice) {
+      MEDIA_NAMES.forEach(function (k) {
+        try { win.tizen.tvinputdevice.registerKey(k); } catch (e) { /* already registered */ }
+      });
+    }
+
+    // Capture phase on window, added from <head>: ahead of every site listener.
+    win.addEventListener('keydown', onKeyDown, true);
+    win.addEventListener('keyup', onKeyUp, true);
+    win.addEventListener('scroll', function () { scrolls += 1; }, true);
+    if (adapter.fixInputs) win.addEventListener('focusin', function () { adapter.fixInputs(doc); }, true);
+
+    // Two rules: Chromium below 86 drops a combined rule whole, as it does not know :focus-visible.
+    var style = doc.createElement('style');
+    style.id = 'tvfix-style';
+    style.textContent = '[data-tvfix-focus] {' + RING + '}\n:focus-visible {' + RING + '}\n' + (adapter.css || '');
+    (doc.head || doc.documentElement).appendChild(style);
+
+    // document.body is null while this runs in <head>, so watch the root element.
+    try { new win.MutationObserver(scheduleMark).observe(doc.documentElement, { childList: true, subtree: true }); } catch (e) { /* no root */ }
+    scheduleMark();
+
+    win.addEventListener('error', function (ev) {
+      dbgSend({ type: 'error', message: ev.message, source: ev.filename, line: ev.lineno, col: ev.colno, stack: ev.error && ev.error.stack });
+    }, false);
+    if (win.XMLHttpRequest) pollDebug();
+
+    return win.__tvfix;
+  }
+
+  var api = {
+    KEYS: KEYS, HOME: HOME, isHome: isHome, keyAction: keyAction,
+    seekTarget: seekTarget, applyMedia: applyMedia, exitPlan: exitPlan,
+    nextFocus: nextFocus, shouldFallback: shouldFallback, isTarget: isTarget,
+    moveActive: moveActive, episodeKey: episodeKey, rememberEpisode: rememberEpisode,
+    pickEpisode: pickEpisode, rowOffset: rowOffset,
+    ADAPTERS: ADAPTERS, install: install
+  };
+
+  if (typeof module === 'object' && module.exports) {
+    module.exports = api;
+  } else if (typeof window !== 'undefined') {
+    var me = document.currentScript;
+    var site = me && me.getAttribute('data-site');
+    if (site) install(window, site);
+  }
+})();

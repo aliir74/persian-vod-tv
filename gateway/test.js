@@ -1,7 +1,8 @@
 // node gateway/test.js
 'use strict';
 const assert = require('assert');
-const { reorderMaster, preferHls, rewriteText, unrewrite } = require('./server');
+const vm = require('vm');
+const { episodesFirstToLast, noHtmlValidators, reorderMaster, preferHls, rewriteText, unrewrite, SITES, routeFor, sheydaRewrite, sheydaUnrewrite, shimFor, injectHtml, handler } = require('./server');
 
 const master = [
   '#EXTM3U', '#360p', '#EXT-X-STREAM-INF:BANDWIDTH=461101,RESOLUTION=640x360,NAME=360p', 'https://s/360.m3u8',
@@ -35,4 +36,155 @@ assert.strictEqual(rewriteText('"https://www.filimo.com/api/x"', o), `"${o}/__w/
 assert.strictEqual(rewriteText('https://filimo.com/activate', o), 'https://filimo.com/activate', 'phone links keep the real host');
 assert.strictEqual(rewriteText('https://stream1.asset.filimo.com/v.ts', o), 'https://stream1.asset.filimo.com/v.ts', 'CDN untouched');
 assert.strictEqual(unrewrite(`/sso?return=${encodeURIComponent(o + '/fa/signin')}`, o), `/sso?return=${encodeURIComponent('https://tv.filimo.com/fa/signin')}`);
+// Sheyda: per-site table, routes and rewrites
+{
+  const o = 'http://192.168.0.10:8091';
+  const eo = o.replace(/\//g, '\\/');
+  assert.strictEqual(SITES.filimo.port, 8090);
+  assert.strictEqual(SITES.sheyda.port, 8091);
+  assert.strictEqual(SITES.sheyda.home, 'tv.sheyda.tv');
+  for (const sub of ['api', 'mikasa', 'accounts', 'playpal', 'gaze', 'analytics', 'support']) {
+    assert.strictEqual(routeFor(SITES.sheyda, `/__s/${sub}/query`).host, `${sub}.sheyda.tv`, `route ${sub}`);
+  }
+  assert.strictEqual(routeFor(SITES.sheyda, '/watch-list').host, 'tv.sheyda.tv');
+  assert.strictEqual(routeFor(SITES.sheyda, '/__s/evil/x').host, 'tv.sheyda.tv', 'unknown subdomain is not proxied');
+  assert.strictEqual(routeFor(SITES.filimo, '/__a/x').host, 'api.filimo.com');
+  assert.strictEqual(routeFor(SITES.filimo, '/__a/x').iran, true);
+  assert.ok(SITES.sheyda.routes.every((r) => r.iran === false), 'Sheyda never uses the Iran exit');
+  assert.strictEqual(sheydaRewrite('"https://api.sheyda.tv/query"', o), `"${o}/__s/api/query"`);
+  assert.strictEqual(sheydaRewrite('"https:\\/\\/mikasa.sheyda.tv\\/graphql"', o), `"${eo}\\/__s\\/mikasa\\/graphql"`);
+  for (const keep of ['https://www.sheyda.tv/download', 'https://static-s.sheyda.tv/site-assets/logo.svg', 'https://sheyda.tv/atv']) {
+    assert.strictEqual(sheydaRewrite(keep, o), keep, `${keep} stays`);
+  }
+  assert.strictEqual(sheydaRewrite('"https://tv.sheyda.tv/x"', o), `"${o}/x"`);
+  assert.strictEqual(sheydaRewrite('"https:\\/\\/tv.sheyda.tv\\/x"', o), `"${eo}\\/x"`);
+  assert.strictEqual(sheydaUnrewrite('/x?r=' + encodeURIComponent(o + '/a'), o), '/x?r=' + encodeURIComponent('https://tv.sheyda.tv/a'));
+  assert.strictEqual(sheydaUnrewrite(o + '/__s/api/x', o), 'https://api.sheyda.tv/x');
+}
+// Shim and injection into HTML
+{
+  const o = 'http://192.168.0.10:8091';
+  const run = (shim) => {
+    const ctx = { opened: [], fetched: [], location: { origin: o } };
+    function XHR() {}
+    XHR.prototype.open = function (m, u) { ctx.opened.push(u); };
+    ctx.XMLHttpRequest = XHR;
+    ctx.fetch = function (u) { ctx.fetched.push(typeof u === 'string' ? u : u.url); };
+    ctx.Request = class { constructor(u) { this.url = u; } };
+    ctx.window = ctx;
+    assert.ok(shim.startsWith('<script>') && shim.endsWith('</script>'), 'shim is one script tag');
+    vm.runInNewContext(shim.slice('<script>'.length, -'</script>'.length), ctx);
+    return ctx;
+  };
+  const sh = run(SITES.sheyda.shim);
+  new sh.XMLHttpRequest().open('POST', 'https://api.sheyda.tv/query');
+  new sh.XMLHttpRequest().open('GET', 'https://cdn.example/v.m3u8');
+  sh.window.fetch('https://mikasa.sheyda.tv/graphql');
+  sh.window.fetch(new sh.Request('https://playpal.sheyda.tv/x'));
+  assert.deepStrictEqual(sh.opened, [`${o}/__s/api/query`, 'https://cdn.example/v.m3u8']);
+  assert.deepStrictEqual(sh.fetched, [`${o}/__s/mikasa/graphql`, `${o}/__s/playpal/x`]);
+  const fi = run(SITES.filimo.shim);
+  new fi.XMLHttpRequest().open('GET', 'https://api.filimo.com/x');
+  new fi.XMLHttpRequest().open('GET', 'https://www.filimo.com/y');
+  assert.deepStrictEqual(fi.opened, [`${o}/__a/x`, `${o}/__w/y`]);
+  const ex = shimFor([], 'window.extraRan = 1;');
+  assert.strictEqual(run(ex).extraRan, 1, 'extra code runs inside the shim');
+
+  const html = '<html><head><title>x</title></head></html>';
+  const tag = (name) => `<script src="/__tvfix.js" data-site="${name}"></script>`;
+  assert.strictEqual(injectHtml(html, SITES.sheyda), `<html><head>${SITES.sheyda.shim}${tag('sheyda')}<title>x</title></head></html>`);
+  assert.ok(injectHtml(html, SITES.filimo).includes(`<head>${SITES.filimo.shim}${tag('filimo')}`));
+  assert.strictEqual(injectHtml('<html><body>x</body></html>', SITES.sheyda), '<html><body>x</body></html>', 'no <head>: unchanged');
+  const hdr = '<html><body><header class="x">h</header></body></html>';
+  assert.strictEqual(injectHtml(hdr, SITES.sheyda), hdr, '<header> is not <head>');
+  assert.ok(injectHtml('<head lang="fa">', SITES.sheyda).startsWith('<head lang="fa"><script>'), '<head attrs> matches');
+}
+// Per-site request handler: local endpoints
+const call = (site, url, ip = '127.0.0.1', method = 'GET', body = '') => {
+  const out = { status: 0, headers: {}, body: '' };
+  const req = { url, method, headers: { host: '127.0.0.1:8091' }, socket: { remoteAddress: ip } };
+  req.pipe = () => {};
+  req.on = (ev, fn) => { if (ev === 'data' && body) fn(Buffer.from(body)); if (ev === 'end') fn(); return req; };
+  const res = {
+    writeHead(s, h) { out.status = s; out.headers = h || {}; },
+    setHeader(k, v) { out.headers[k] = v; },
+    end(b) { out.body = b === undefined ? '' : String(b); },
+  };
+  handler(site)(req, res);
+  return out;
+};
+{
+  const h = call(SITES.sheyda, '/__health');
+  assert.strictEqual(h.status, 200);
+  assert.strictEqual(h.body, 'ok');
+  const t = call(SITES.sheyda, '/__tvfix.js');
+  assert.strictEqual(t.status, 200);
+  assert.match(t.headers['content-type'], /javascript/);
+  assert.strictEqual(call(SITES.filimo, '/__health').body, 'ok');
+  assert.strictEqual(call(SITES.sheyda, '/__health', '8.8.8.8').status, 403, 'outside the LAN is refused');
+}
+// App launcher: start or exit, from how the page was reached
+{
+  const { launcherAction } = require('../apps/launcher.js');
+  assert.strictEqual(launcherAction({ navType: 'navigate', persisted: false }), 'start');
+  assert.strictEqual(launcherAction({ navType: 'reload', persisted: false }), 'start');
+  assert.strictEqual(launcherAction({ navType: 'back_forward', persisted: false }), 'exit');
+  assert.strictEqual(launcherAction({ navType: 'navigate', persisted: true }), 'exit');
+}
+require('./tvfix.test');
+// Debug channel: off unless TVFIX_DEBUG=1
+{
+  process.env.TVFIX_DEBUG_LOG = require('path').join(require('os').tmpdir(), `tvfix-debug-test-${process.pid}.log`);
+  process.on('exit', () => require('fs').rmSync(process.env.TVFIX_DEBUG_LOG, { force: true }));
+  delete process.env.TVFIX_DEBUG;
+  for (const [m, u] of [['GET', '/__dbg/cmd'], ['POST', '/__dbg/cmd'], ['POST', '/__dbg/report'], ['GET', '/__dbg/reports?since=0']]) {
+    assert.strictEqual(call(SITES.sheyda, u, '127.0.0.1', m, '{}').status, 404, `${m} ${u} is 404 when off`);
+  }
+  process.env.TVFIX_DEBUG = '1';
+  const S = SITES.sheyda;
+  assert.deepStrictEqual(JSON.parse(call(S, '/__dbg/cmd').body), [], 'no commands queued');
+  const q = call(S, '/__dbg/cmd', '192.168.1.5', 'POST', JSON.stringify({ id: 'c1', js: 'location.port' }));
+  assert.strictEqual(q.status, 200);
+  assert.strictEqual(JSON.parse(q.body).id, 'c1');
+  assert.deepStrictEqual(JSON.parse(call(SITES.filimo, '/__dbg/cmd').body), [], 'queues are per site');
+  assert.deepStrictEqual(JSON.parse(call(S, '/__dbg/cmd').body), [{ id: 'c1', js: 'location.port' }]);
+  assert.deepStrictEqual(JSON.parse(call(S, '/__dbg/cmd').body), [], 'GET clears the queue');
+  assert.strictEqual(call(S, '/__dbg/cmd', '8.8.8.8', 'POST', JSON.stringify({ js: '1' })).status, 403, 'outside the LAN is refused');
+  assert.strictEqual(call(S, '/__dbg/cmd', '127.0.0.1', 'POST', 'not json').status, 400);
+  const r1 = JSON.parse(call(S, '/__dbg/report', '127.0.0.1', 'POST', JSON.stringify({ type: 'eval', id: 'c1', ok: true, value: '"18091"' })).body);
+  for (let i = 0; i < 205; i++) call(S, '/__dbg/report', '127.0.0.1', 'POST', JSON.stringify({ type: 'key', code: i }));
+  const all = JSON.parse(call(S, '/__dbg/reports?since=0').body);
+  assert.strictEqual(all.length, 200, 'ring buffer keeps the last 200');
+  assert.ok(!all.some((r) => r.id === 'c1'), 'oldest report dropped');
+  const since = JSON.parse(call(S, `/__dbg/reports?since=${r1.seq + 204}`).body);
+  assert.deepStrictEqual(since.map((r) => r.code), [204], 'since returns only newer reports');
+  assert.deepStrictEqual(JSON.parse(call(SITES.filimo, '/__dbg/reports?since=0').body), [], 'reports are per site');
+  delete process.env.TVFIX_DEBUG;
+}
+// Found in review (PR #1): the vendors' HTML ETag never changes, so a conditional page request got
+// a 304 and the TV kept a cached page without tvfix.
+{
+  const page = noHtmlValidators({ accept: 'text/html,application/xhtml+xml', 'if-none-match': 'W/"a"', 'if-modified-since': 'x' });
+  assert.ok(!('if-none-match' in page) && !('if-modified-since' in page), 'page requests go out unconditional');
+  const asset = noHtmlValidators({ accept: '*/*', 'if-none-match': 'W/"a"' });
+  assert.strictEqual(asset['if-none-match'], 'W/"a"', 'scripts and images keep their cache');
+}
+// Filimo's series page (Ali, 2026-12-03): the API lists episodes newest first, so on a right-to-left
+// row episode 102 sat on the right where a viewer starts. The row should start at episode 1.
+{
+  const ep = (part) => ({ uid: 'u' + part, movie_title: 'فصل 1 قسمت ' + part, serial: { part: String(part) } });
+  const page = (parts) => JSON.stringify({ data: { one: { uid: 'x' }, episodeBySeason: { title: 't', data: parts.map(ep) } } });
+  const parts = (body) => JSON.parse(body).data.episodeBySeason.data.map((e) => e.serial.part).join(',');
+  assert.strictEqual(parts(episodesFirstToLast(page([102, 101, 100, 1]))), '1,100,101,102', 'newest first is reversed');
+  const up = page([1, 2, 3]);
+  assert.strictEqual(episodesFirstToLast(up), up, 'already first to last: body untouched');
+  const one = page([7]);
+  assert.strictEqual(episodesFirstToLast(one), one, 'a single episode: untouched');
+  const noList = JSON.stringify({ data: { one: { uid: 'x' } } });
+  assert.strictEqual(episodesFirstToLast(noList), noList, 'a film with no episode list: untouched');
+  assert.strictEqual(episodesFirstToLast('not json'), 'not json');
+  // No part number: fall back to the number in the title, Persian digits too.
+  const titled = JSON.stringify({ data: { episodeBySeason: { data: [{ movie_title: 'قسمت ۱۲' }, { movie_title: 'قسمت ۳' }] } } });
+  assert.deepStrictEqual(JSON.parse(episodesFirstToLast(titled)).data.episodeBySeason.data.map((e) => e.movie_title), ['قسمت ۳', 'قسمت ۱۲']);
+}
 console.log('gateway tests: ok');

@@ -1,0 +1,377 @@
+// Tests for gateway/tvfix.js. Run through node gateway/test.js.
+'use strict';
+const assert = require('assert');
+const T = require('./tvfix');
+
+// Task 2.1: key map and Back decision
+assert.deepStrictEqual(T.KEYS, {
+  Back: 10009, Enter: 13, Left: 37, Up: 38, Right: 39, Down: 40,
+  MediaPlayPause: 10252, MediaPlay: 415, MediaPause: 19, MediaStop: 413, MediaRewind: 412, MediaFastForward: 417,
+});
+assert.strictEqual(T.isHome('filimo', '/fa', ''), true);
+assert.strictEqual(T.isHome('filimo', '/fa/', ''), true);
+assert.strictEqual(T.isHome('filimo', '/fa', '?q=1'), false);
+assert.strictEqual(T.isHome('filimo', '/fa/details/abc', ''), false);
+assert.strictEqual(T.isHome('sheyda', '/', ''), true);
+assert.strictEqual(T.isHome('sheyda', '/watch-list', ''), false);
+
+const st = (over) => Object.assign({ site: 'filimo', pathname: '/fa/details/x', search: '', overlayOpen: false, hasVideo: false, paused: false, fixFocus: false }, over);
+assert.deepStrictEqual(T.keyAction(10009, st({ overlayOpen: true })), { do: 'close-overlay' });
+assert.deepStrictEqual(T.keyAction(10009, st({ overlayOpen: true, pathname: '/fa' })), { do: 'close-overlay' }, 'an open menu closes before exit');
+assert.deepStrictEqual(T.keyAction(10009, st({ pathname: '/fa' })), { do: 'exit' });
+assert.deepStrictEqual(T.keyAction(10009, st({ site: 'sheyda', pathname: '/' })), { do: 'exit' });
+assert.deepStrictEqual(T.keyAction(10009, st()), { do: 'back' });
+
+const v = (over) => st(Object.assign({ hasVideo: true }, over));
+assert.deepStrictEqual(T.keyAction(10252, v({ paused: true })), { do: 'play' });
+assert.deepStrictEqual(T.keyAction(10252, v({ paused: false })), { do: 'pause' });
+assert.deepStrictEqual(T.keyAction(415, v()), { do: 'play' });
+assert.deepStrictEqual(T.keyAction(19, v()), { do: 'pause' });
+assert.deepStrictEqual(T.keyAction(413, v()), { do: 'stop' });
+assert.deepStrictEqual(T.keyAction(412, v()), { do: 'seek', delta: -10 });
+assert.deepStrictEqual(T.keyAction(417, v()), { do: 'seek', delta: 10 });
+for (const code of [10252, 415, 19, 413, 412, 417]) {
+  assert.deepStrictEqual(T.keyAction(code, st({ hasVideo: false })), { do: 'swallow' }, `media key ${code} without video`);
+}
+
+const dirs = { 37: 'left', 38: 'up', 39: 'right', 40: 'down' };
+// The arrow fallback only works in the player or an open menu/dialog, where controls were
+// unreachable. On browse pages the site's own navigation keeps every arrow (found on the TV,
+// 2026-12-02: at Sheyda's menu edge the fallback drew a second focus ring and took over).
+for (const ctx of [{ hasVideo: true }, { overlayOpen: true }]) {
+  for (const code of Object.keys(dirs)) {
+    assert.deepStrictEqual(T.keyAction(Number(code), st({ ...ctx, fixFocus: true })), { do: 'move', dir: dirs[code] });
+    assert.deepStrictEqual(T.keyAction(Number(code), st({ ...ctx, fixFocus: false })), { do: 'defer', dir: dirs[code] });
+  }
+  assert.deepStrictEqual(T.keyAction(13, st({ ...ctx, fixFocus: true })), { do: 'click' });
+  assert.strictEqual(T.keyAction(13, st({ ...ctx, fixFocus: false })), null);
+}
+// Filimo's player and pages have their own complete remote model (chunk 6: zones moved with
+// Up/Down while paused, Left/Right seek or pick a button), so the fallback is off there.
+for (const code of [...Object.keys(dirs), '13']) {
+  assert.strictEqual(T.keyAction(Number(code), st({ hasVideo: true, noFallback: true })), null, `noFallback: ${code} stays with the site`);
+  assert.deepStrictEqual(T.keyAction(Number(code), st({ hasVideo: true, noFallback: true, fixFocus: true })), { do: 'release' });
+}
+assert.strictEqual(T.ADAPTERS.filimo.fallback, false, 'Filimo: fallback off');
+assert.notStrictEqual(T.ADAPTERS.sheyda.fallback, false, 'Sheyda: fallback stays');
+for (const code of [...Object.keys(dirs), '13']) {
+  assert.strictEqual(T.keyAction(Number(code), st({ fixFocus: false })), null, `browse page: ${code} stays with the site`);
+  assert.deepStrictEqual(T.keyAction(Number(code), st({ fixFocus: true })), { do: 'release' }, `browse page: ${code} drops a stale fallback focus`);
+}
+assert.strictEqual(T.keyAction(65, st()), null, 'other keys are not touched');
+
+// Task 2.2: media commands and exit plan
+assert.strictEqual(T.seekTarget(5, 100, -10), 0);
+assert.strictEqual(T.seekTarget(95, 100, 10), 100);
+assert.strictEqual(T.seekTarget(50, NaN, 10), 60);
+assert.strictEqual(T.seekTarget(50, 100, -10), 40);
+{
+  const fakeVideo = (over) => {
+    const calls = [];
+    return Object.assign({ calls, paused: false, currentTime: 50, duration: 100, play() { calls.push('play'); }, pause() { calls.push('pause'); } }, over);
+  };
+  let backs = 0;
+  const goBack = () => { backs += 1; };
+  let vid = fakeVideo();
+  T.applyMedia(vid, { do: 'play' }, goBack);
+  assert.deepStrictEqual(vid.calls, ['play']);
+  vid = fakeVideo();
+  T.applyMedia(vid, { do: 'pause' }, goBack);
+  assert.deepStrictEqual(vid.calls, ['pause']);
+  vid = fakeVideo({ currentTime: 95 });
+  T.applyMedia(vid, { do: 'seek', delta: 10 }, goBack);
+  assert.strictEqual(vid.currentTime, 100, 'seek goes through seekTarget');
+  vid = fakeVideo({ currentTime: 30 });
+  T.applyMedia(vid, { do: 'seek', delta: -10 }, goBack);
+  assert.strictEqual(vid.currentTime, 20);
+  assert.strictEqual(backs, 0);
+  vid = fakeVideo();
+  T.applyMedia(vid, { do: 'stop' }, goBack);
+  assert.deepStrictEqual(vid.calls, ['pause']);
+  assert.strictEqual(backs, 1, 'stop goes back once');
+}
+assert.deepStrictEqual(T.exitPlan({ hasTizen: true, navIndex: 2, historyLength: 5 }), [{ how: 'tizen' }, { how: 'history', delta: -3 }, { how: 'close' }]);
+assert.deepStrictEqual(T.exitPlan({ hasTizen: false, navIndex: 0, historyLength: 2 }), [{ how: 'history', delta: -1 }, { how: 'close' }]);
+assert.deepStrictEqual(T.exitPlan({ hasTizen: false, navIndex: undefined, historyLength: 4 }), [{ how: 'history', delta: -3 }, { how: 'close' }]);
+
+// Task 2.3: spatial pick and fallback decision
+{
+  const r = (left, top, right, bottom) => ({ left, top, right, bottom });
+  const grid = [r(0, 0, 10, 10), r(20, 0, 30, 10), r(0, 20, 10, 30), r(20, 20, 30, 30)];
+  assert.strictEqual(T.nextFocus(grid[0], grid, 'right'), 1);
+  assert.strictEqual(T.nextFocus(grid[0], grid, 'down'), 2);
+  assert.strictEqual(T.nextFocus(grid[3], grid, 'left'), 2);
+  assert.strictEqual(T.nextFocus(grid[3], grid, 'up'), 1);
+  assert.strictEqual(T.nextFocus(grid[1], grid, 'left'), 0);
+  assert.strictEqual(T.nextFocus(grid[2], grid, 'up'), 0);
+  assert.strictEqual(T.nextFocus(grid[0], grid, 'left'), -1, 'nothing to the left');
+  assert.strictEqual(T.nextFocus(grid[0], grid, 'up'), -1, 'nothing above');
+  assert.strictEqual(T.nextFocus(grid[0], [], 'right'), -1);
+  // straight ahead (distance 40) beats a nearer diagonal (15 + 2 * 15 = 45)
+  const ahead = [r(15, 15, 25, 25), r(40, 0, 50, 10)];
+  assert.strictEqual(T.nextFocus(r(0, 0, 10, 10), ahead, 'right'), 1);
+}
+assert.strictEqual(T.shouldFallback({ classMutations: 0, activeChanged: false, scrolled: false }), true);
+assert.strictEqual(T.shouldFallback({}), true);
+// Filimo search keyboard, option A (Ali, 2026-12-02): keys sit in a grid, so arrows move by
+// position on screen, using Filimo's own classes (activeItem, activeRow, lastActive).
+{
+  const mk = () => {
+    const cls = (init) => { const set = new Set(init); return { add: (...c) => c.forEach((x) => set.add(x)), remove: (...c) => c.forEach((x) => set.delete(x)), contains: (c) => set.has(c), set }; };
+    // two rows: row p = keys at (0,0) (60,0) / (0,60); row e = key at (0,120)
+    const rows = [{ name: 'p', classList: cls([]) }, { name: 'e', classList: cls([]) }];
+    const key = (row, x, y, t) => ({ t, row, parentRow: rows[row], classList: cls([]), getBoundingClientRect: () => ({ left: x, top: y, right: x + 50, bottom: y + 50 }) });
+    const keys = [key(0, 60, 0, 'a'), key(0, 0, 0, 'b'), key(0, 60, 60, 'c'), key(1, 60, 120, 'd')];
+    rows[0].classList.add('activeRow');
+    keys[0].classList.add('activeItem', 'lastActive');
+    const doc = { querySelector: (sel) => (sel === '.activeItem' ? keys.find((k) => k.classList.contains('activeItem')) || null : null) };
+    return { rows, keys, doc };
+  };
+  const nav = T.ADAPTERS.filimo.keyboardNav;
+  const rowOf = (k) => k.parentRow;
+  let t = mk();
+  assert.strictEqual(nav(t.doc, 'left', t.keys, rowOf), 'moved');
+  assert.ok(t.keys[1].classList.contains('activeItem') && t.keys[1].classList.contains('lastActive'), 'left: next key on screen');
+  assert.ok(!t.keys[0].classList.contains('activeItem') && !t.keys[0].classList.contains('lastActive'), 'same row: old key fully cleared');
+  t = mk();
+  assert.strictEqual(nav(t.doc, 'down', t.keys, rowOf), 'moved');
+  assert.ok(t.keys[2].classList.contains('activeItem'), 'down: key below in the same row element');
+  t = mk(); nav(t.doc, 'down', t.keys, rowOf); assert.strictEqual(nav(t.doc, 'down', t.keys, rowOf), 'moved');
+  assert.ok(t.keys[3].classList.contains('activeItem'), 'down: into the next row element');
+  assert.ok(t.rows[1].classList.contains('activeRow') && !t.rows[0].classList.contains('activeRow'), 'activeRow follows');
+  assert.ok(t.keys[2].classList.contains('lastActive'), 'leaving a row keeps its lastActive, as Filimo does');
+  assert.strictEqual(nav(t.doc, 'down', t.keys, rowOf), 'out', 'below the last key: Filimo moves on to the results');
+  t = mk();
+  assert.strictEqual(nav(t.doc, 'up', t.keys, rowOf), 'out', 'above the top row: Filimo moves to the search box');
+  assert.strictEqual(nav(t.doc, 'right', t.keys, rowOf), 'edge', 'nothing to the right: swallowed, no wrap');
+  // Found on the TV: Right at the end of the English row jumped up to the Persian rows (T to غ).
+  t = mk(); nav(t.doc, 'down', t.keys, rowOf);
+  assert.strictEqual(nav(t.doc, 'left', t.keys, rowOf), 'edge', 'left/right stay on the same line');
+  assert.ok(t.keys[2].classList.contains('activeItem'), 'and focus stays put');
+  assert.strictEqual(nav({ querySelector: () => null }, 'left', t.keys, rowOf), null, 'no active key: not ours');
+  const other = mk(); other.keys[0].classList.remove('activeItem');
+  assert.strictEqual(nav(other.doc, 'left', other.keys, rowOf), null, 'active item outside the keyboard: not ours');
+}
+// Found on the TV (Filimo search, 2026-12-02): the focused search box opens the TV's system
+// keyboard over half the screen (viewport 1080 to 568), although Filimo draws its own letter keys
+// and sets inputMode none. A read-only box keeps the system keyboard shut; Filimo's keys still type.
+{
+  let blurred = 0;
+  const input = { id: 'searchInput', readOnly: false, blur() { blurred += 1; } };
+  const doc = { getElementById: (id) => (id === 'searchInput' ? input : null), activeElement: input };
+  T.ADAPTERS.filimo.fixInputs(doc);
+  assert.strictEqual(input.readOnly, true, 'Filimo search box is read-only');
+  assert.strictEqual(blurred, 1, 'and loses focus so the keyboard closes');
+  T.ADAPTERS.filimo.fixInputs(doc);
+  assert.strictEqual(blurred, 1, 'second run changes nothing');
+  T.ADAPTERS.filimo.fixInputs({ getElementById: () => null, activeElement: null });
+  assert.strictEqual(T.ADAPTERS.sheyda.fixInputs, undefined, 'Sheyda has no text field');
+}
+// Filimo series page (Ali, 2026-12-03): Back from an episode rebuilt the page with focus on the top
+// button and the row reset to its start. tvfix remembers the episode opened and returns to it.
+{
+  assert.strictEqual(T.episodeKey('<div style="background-image: url(&quot;https://x/flmt/mov_29687_419-b.jpg?w=1&quot;)">'), 'mov_29687');
+  assert.strictEqual(T.episodeKey('<div>no image</div>'), null);
+  let list = T.rememberEpisode([], 'mov_1');
+  list = T.rememberEpisode(list, 'mov_2');
+  list = T.rememberEpisode(list, 'mov_1');
+  assert.deepStrictEqual(list, ['mov_1', 'mov_2'], 'latest first, no repeats');
+  let big = [];
+  for (let i = 0; i < 250; i++) big = T.rememberEpisode(big, 'mov_' + i);
+  assert.strictEqual(big.length, 200, 'the memory stays small');
+  assert.strictEqual(T.pickEpisode(['mov_9', 'mov_2', 'mov_1'], ['mov_1', 'mov_2', 'mov_3']), 1, 'the latest one on this page wins');
+  assert.strictEqual(T.pickEpisode(['mov_9'], ['mov_1', 'mov_2']), -1, 'another series: nothing to restore');
+  assert.strictEqual(T.pickEpisode(null, ['mov_1']), -1);
+  // Filimo's own row maths: one tile before the focused one stays visible.
+  assert.strictEqual(T.rowOffset(0, 313), '0px');
+  assert.strictEqual(T.rowOffset(1, 313), '0px');
+  assert.strictEqual(T.rowOffset(20, 313), '-5947px');
+  // moveActive is the class move keyboardNav uses, shared with the restore.
+  const cls = (init) => { const set = new Set(init); return { add: (...c) => c.forEach((x) => set.add(x)), remove: (...c) => c.forEach((x) => set.delete(x)), contains: (c) => set.has(c) }; };
+  const top = { classList: cls(['activeRow']) };
+  const row = { classList: cls([]) };
+  const btn = { row: top, classList: cls(['activeItem', 'lastActive']) };
+  const tiles = [{ row, classList: cls(['lastActive']) }, { row, classList: cls([]) }];
+  T.moveActive(btn, tiles[1], (k) => k.row, tiles);
+  assert.ok(tiles[1].classList.contains('activeItem') && tiles[1].classList.contains('lastActive'), 'tile focused');
+  assert.ok(!tiles[0].classList.contains('lastActive'), 'one lastActive per row');
+  assert.ok(row.classList.contains('activeRow') && !top.classList.contains('activeRow'), 'row focus moves');
+  assert.ok(!btn.classList.contains('activeItem') && btn.classList.contains('lastActive'), 'the button keeps its place for Up');
+  const isEp = (t) => T.ADAPTERS.filimo.episodes.episode.test(t);
+  assert.ok(isEp('فصل 1 قسمت 21Ghahve Ye Talkh S01E...') && isEp('قسمت ۲۱'), 'episode tiles count');
+  assert.ok(!isEp('The Red and the Black') && !isEp('قهوه تلخ'), 'a film recommendation does not (review R2)');
+  assert.ok(T.ADAPTERS.filimo.episodes.page.test('/fa/m/29454') && !T.ADAPTERS.filimo.episodes.page.test('/fa/w/tFgfK'), 'series pages only');
+}
+// Found in review (PR #1): Back with Filimo's subtitle menu open left the player.
+{
+  const f = T.ADAPTERS.filimo;
+  assert.strictEqual(f.overlay[0], '#subtitle-menu', 'the subtitle menu counts as an open overlay');
+  let clicks = 0;
+  f.closeOverlay({ id: 'subtitle-menu', classList: { contains: () => false }, click() { clicks += 1; } }, {});
+  assert.strictEqual(clicks, 1, 'Back closes it with a click on its backdrop');
+  let lock = true;
+  f.closeOverlay({ id: '', classList: { contains: (c) => c === 'vjs-lock-showing' && lock, remove: () => { lock = false; } } }, {});
+  assert.strictEqual(lock, false, 'video.js menus still close the default way');
+}
+// Found on the TV (Filimo player, 2026-12-02): the fallback stopped on the time labels, the
+// progress bar and the text span inside a button. Only things that do something on Enter count.
+const el = (className, tagName) => ({ className, tagName: tagName || 'DIV' });
+assert.strictEqual(T.isTarget(el('vjs-remaining-time vjs-time-control vjs-control')), false, 'time label');
+assert.strictEqual(T.isTarget(el('vjs-current-time vjs-time-control vjs-control')), false, 'time label');
+assert.strictEqual(T.isTarget(el('vjs-progress-control vjs-control')), false, 'progress bar (media keys seek)');
+assert.strictEqual(T.isTarget(el('vjs-control-text', 'SPAN')), false, 'text inside a button');
+assert.strictEqual(T.isTarget(el('fullscreen action-bar-button', 'BUTTON')), true, 'player button');
+assert.strictEqual(T.isTarget(el('vjs-play-control vjs-control vjs-button', 'BUTTON')), true, 'play button');
+assert.strictEqual(T.isTarget(el('backButton')), true, 'site button div');
+const inProgress = { className: 'vjs-progress-holder vjs-slider', tagName: 'DIV', closest: (sel) => (sel === '.vjs-progress-control' ? {} : null) };
+assert.strictEqual(T.isTarget(inProgress), false, 'anything inside the progress bar');
+assert.strictEqual(T.isTarget({ className: 'x', tagName: 'BUTTON', closest: () => null }), true, 'closest() finding nothing keeps it');
+assert.strictEqual(T.shouldFallback({ classMutations: 2, activeChanged: false, scrolled: false }), false);
+assert.strictEqual(T.shouldFallback({ classMutations: 0, activeChanged: true, scrolled: false }), false);
+assert.strictEqual(T.shouldFallback({ classMutations: 0, activeChanged: false, scrolled: true }), false);
+
+// Task 2.4: install() with a fake browser window
+function fakeWin(pathname, withTizen) {
+  const calls = { listeners: [], timers: [], back: 0, go: [], exit: 0, registered: [], close: 0, appended: [] };
+  const doc = {
+    querySelectorAll: () => [],
+    querySelector: () => null,
+    getElementById: () => null,
+    createElement: (tag) => ({ tagName: tag, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } }),
+    head: { appendChild: (el) => calls.appended.push(el) },
+    documentElement: { contains: () => false },
+    body: null,
+    activeElement: null,
+  };
+  const win = {
+    document: doc,
+    addEventListener: (type, fn, capture) => calls.listeners.push({ type, fn, capture }),
+    history: { length: 2, back: () => { calls.back += 1; }, go: (d) => calls.go.push(d) },
+    getComputedStyle: () => ({ cursor: 'auto', display: 'block', visibility: 'visible' }),
+    MutationObserver: class { constructor(fn) { this.fn = fn; } observe() {} disconnect() {} takeRecords() { return []; } },
+    setTimeout: (fn, ms) => { calls.timers.push({ fn, ms }); return calls.timers.length; },
+    clearTimeout: () => {},
+    location: { pathname, search: '' },
+    innerWidth: 1920,
+    innerHeight: 1080,
+    scrollX: 0,
+    scrollY: 0,
+    close: () => { calls.close += 1; },
+  };
+  if (withTizen) {
+    win.tizen = {
+      tvinputdevice: { registerKey: (k) => calls.registered.push(k) },
+      application: { getCurrentApplication: () => ({ exit: () => { calls.exit += 1; } }) },
+    };
+  }
+  return { win, calls };
+}
+const press = (calls, keyCode, type = 'keydown') => {
+  const ev = { keyCode, prevented: 0, stopped: 0, preventDefault() { this.prevented += 1; }, stopImmediatePropagation() { this.stopped += 1; } };
+  calls.listeners.filter((l) => l.type === type).forEach((l) => l.fn(ev));
+  return ev;
+};
+{
+  const { win, calls } = fakeWin('/fa/details/x', false);
+  T.install(win, 'filimo');
+  const kd = calls.listeners.filter((l) => l.type === 'keydown');
+  const ku = calls.listeners.filter((l) => l.type === 'keyup');
+  assert.strictEqual(kd.length, 1, 'one keydown listener');
+  assert.strictEqual(ku.length, 1, 'one keyup listener');
+  assert.strictEqual(kd[0].capture, true, 'keydown in capture phase');
+  assert.strictEqual(ku[0].capture, true, 'keyup in capture phase');
+  const n = calls.listeners.length;
+  T.install(win, 'filimo');
+  assert.strictEqual(calls.listeners.length, n, 'second install adds nothing');
+  assert.strictEqual(typeof win.__tvfix, 'object');
+  assert.strictEqual(win.__tvfix.site, 'filimo');
+
+  const back = press(calls, 10009);
+  assert.strictEqual(calls.back, 1, 'Back off home goes back once');
+  assert.strictEqual(back.prevented, 1);
+  assert.strictEqual(back.stopped, 1);
+  const backUp = press(calls, 10009, 'keyup');
+  assert.strictEqual(backUp.stopped, 1, 'keyup of a handled key is swallowed');
+
+  const pause = press(calls, 19);
+  assert.strictEqual(pause.stopped, 1, 'MediaPause without video never reaches Filimo (19 is "up" there)');
+  const left = press(calls, 37);
+  assert.strictEqual(left.stopped, 0, 'arrows go to the site first');
+  assert.strictEqual(left.prevented, 0);
+  assert.strictEqual(calls.exit + calls.close + calls.go.length, 0);
+}
+{
+  const { win, calls } = fakeWin('/fa', true);
+  T.install(win, 'filimo');
+  assert.deepStrictEqual(calls.registered, ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaRewind', 'MediaFastForward']);
+  const ev = press(calls, 10009);
+  assert.strictEqual(calls.exit, 1, 'Back on home exits through tizen');
+  assert.strictEqual(calls.back, 0, 'and does not go back');
+  assert.strictEqual(ev.stopped, 1);
+}
+{
+  const { win, calls } = fakeWin('/', false);
+  T.install(win, 'sheyda');
+  const style = calls.appended.find((el) => el.tagName === 'style');
+  assert.ok(style && style.id === 'tvfix-style', 'focus ring style added');
+  assert.ok(/\[data-tvfix-focus\]\s*\{[^}]*outline: 4px solid #fff !important/.test(style.textContent), 'tvfix focus rule');
+  assert.ok(/(^|\})\s*:focus-visible\s*\{/.test(style.textContent), ':focus-visible is its own rule');
+  // Ali's pick (2026-12-02, option B): Sheyda text 125% (16px root to 20px), side-menu labels on one line.
+  assert.ok(/html\s*\{\s*font-size:\s*20px !important/.test(style.textContent), 'Sheyda root font is 20px');
+  assert.ok(/nav a, nav a \*\s*\{\s*white-space:\s*nowrap !important/.test(style.textContent), 'Sheyda menu labels stay on one line');
+}
+{
+  const { win, calls } = fakeWin('/fa', false);
+  T.install(win, 'filimo');
+  const style = calls.appended.find((el) => el.tagName === 'style');
+  assert.ok(!/html\s*\{[^}]*font-size/.test(style.textContent), 'Filimo page text size untouched');
+}
+
+// Task 1.6: debug client (only when the gateway answers /__dbg/cmd)
+{
+  const xhrs = [];
+  function FakeXHR() { this.headers = {}; xhrs.push(this); }
+  FakeXHR.prototype.open = function (method, url) { this.method = method; this.url = url; };
+  FakeXHR.prototype.setRequestHeader = function (k, v) { this.headers[k] = v; };
+  FakeXHR.prototype.send = function (body) { this.body = body; };
+  const answer = (x, status, text) => { x.status = status; x.responseText = text; x.onload(); };
+
+  // off: the probe gets 404, nothing polls
+  {
+    const { win, calls } = fakeWin('/', false);
+    win.XMLHttpRequest = FakeXHR;
+    xhrs.length = 0;
+    T.install(win, 'sheyda');
+    const probe = xhrs.find((x) => x.url === '/__dbg/cmd');
+    assert.ok(probe && probe.method === 'GET', 'probes /__dbg/cmd once at install');
+    const timersBefore = calls.timers.length;
+    answer(probe, 404, 'not found');
+    assert.strictEqual(calls.timers.length, timersBefore, 'no polling when off');
+    press(calls, 37);
+    assert.ok(!xhrs.some((x) => x.url === '/__dbg/report'), 'no reports when off');
+  }
+  // on: commands run and report back
+  {
+    const { win, calls } = fakeWin('/', false);
+    win.XMLHttpRequest = FakeXHR;
+    win.JSON = JSON;
+    xhrs.length = 0;
+    T.install(win, 'sheyda');
+    const probe = xhrs.find((x) => x.url === '/__dbg/cmd');
+    answer(probe, 200, JSON.stringify([{ id: 'a', js: '6 * 7' }, { id: 'b', js: 'throw new Error("boom")' }]));
+    const reports = () => xhrs.filter((x) => x.url === '/__dbg/report' && x.method === 'POST').map((x) => JSON.parse(x.body));
+    const a = reports().find((r) => r.id === 'a');
+    assert.deepStrictEqual([a.ok, a.value], [true, '42']);
+    const b = reports().find((r) => r.id === 'b');
+    assert.strictEqual(b.ok, false);
+    assert.match(b.error, /boom/);
+    const poll = calls.timers.find((t) => t.ms === 1000);
+    assert.ok(poll, 'polls every second when on');
+    poll.fn();
+    assert.strictEqual(xhrs.filter((x) => x.url === '/__dbg/cmd').length, 2, 'poll asks again');
+    press(calls, 37);
+    calls.timers.filter((t) => t.ms === 0).forEach((t) => t.fn());
+    const key = reports().find((r) => r.type === 'key');
+    assert.ok(key && key.code === 37 && key.action === null && key.defaultPrevented === false, 'keydown is reported');
+  }
+}
