@@ -1,0 +1,5 @@
+<!doctype html>
+<!-- Holds the TV's remote web inspector marking (setRWIAppID) between test sessions, so Filimo and
+     Sheyda never start with the "Fast RWI ... click OK" box. Opened by hand, it just closes. -->
+<meta charset="utf-8">
+<script>try { tizen.application.getCurrentApplication().exit(); } catch (e) { /* not on a TV */ }</script>

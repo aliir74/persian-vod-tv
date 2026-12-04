@@ -22,6 +22,7 @@ browser apps use) full screen and maps the remote's media keys.
 |---|---|---|---|
 | `apps/filimo` | Filimo (tv.filimo.com) | Yes: the playback playlist is served only to Iranian IPs | Works, 720p |
 | `apps/sheyda` | Sheyda (tv.sheyda.tv) | Yes: its API accepts browser calls only from its own origin, and the remote fixes are injected by the gateway | Works, up to 1080p (gear icon in the player) |
+| `apps/rwi-park` | none (developer helper) | No | Only for `scripts/tv-open.sh`: it holds the TV's inspector marking so the other apps never start with the "Fast RWI" box. Opened by hand, it closes. |
 
 ## The gateway
 
