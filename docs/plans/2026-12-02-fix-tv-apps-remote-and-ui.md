@@ -17,7 +17,7 @@ The task boxes below predate Revisions 1 and 2 (inspector reached with `scripts/
 - [x] Filimo search: TV system keyboard kept shut; Filimo keyboard redrawn as a centred alphabet grid (option A).
 - [x] Hands-free TV access: `scripts/tv-open.sh` plus `scripts/tv-cdp.js`.
 - [x] `TVFIX_DEBUG` removed from the Home Mac gateway plist.
-- [ ] Sheyda player and media keys on the TV: waits for the Sheyda sign-in (SMS code to Ali's mom's phone).
+- [x] Sheyda player and media keys on the TV (2026-12-04): Play, Pause, Play/Pause, fast-forward and rewind drive the episode player; Back leaves the player; the live channel plays and pauses. Back on the quality dialog left the player; it now closes the dialog (Sheyda adapter `closeText`).
 
 ---
 

@@ -230,7 +230,14 @@
     },
     sheyda: {
       overlay: ['[role=dialog]', '[aria-modal=true]'],
-      closeOverlay: closeOverlayDefault,
+      // Sheyda's player dialogs (quality) carry build-hashed classes and no dialog role; they close
+      // with their own "بستن" button, and Sheyda's Back leaves the player with one open (seen on
+      // the TV, 2026-12-04). A visible Close button marks the dialog; Back clicks it.
+      closeText: 'بستن',
+      closeOverlay: function (el, win) {
+        if (el && el.tagName === 'BUTTON' && el.textContent.trim() === 'بستن') return el.click();
+        return closeOverlayDefault(el, win);
+      },
       siteFocus: null,
       focusable: FOCUSABLE,
       playButton: null,
@@ -298,6 +305,12 @@
       for (var i = 0; i < adapter.overlay.length; i++) {
         var els = toArray(doc.querySelectorAll(adapter.overlay[i]));
         for (var j = 0; j < els.length; j++) if (visible(els[j])) return els[j];
+      }
+      if (adapter.closeText) {
+        var btns = toArray(doc.querySelectorAll('button'));
+        for (var k = 0; k < btns.length; k++) {
+          if (btns[k].textContent.trim() === adapter.closeText && visible(btns[k])) return btns[k];
+        }
       }
       return null;
     }
