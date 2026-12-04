@@ -197,6 +197,9 @@ assert.strictEqual(T.shouldFallback({}), true);
   assert.ok(!tiles[0].classList.contains('lastActive'), 'one lastActive per row');
   assert.ok(row.classList.contains('activeRow') && !top.classList.contains('activeRow'), 'row focus moves');
   assert.ok(!btn.classList.contains('activeItem') && btn.classList.contains('lastActive'), 'the button keeps its place for Up');
+  const isEp = (t) => T.ADAPTERS.filimo.episodes.episode.test(t);
+  assert.ok(isEp('فصل 1 قسمت 21Ghahve Ye Talkh S01E...') && isEp('قسمت ۲۱'), 'episode tiles count');
+  assert.ok(!isEp('The Red and the Black') && !isEp('قهوه تلخ'), 'a film recommendation does not (review R2)');
   assert.ok(T.ADAPTERS.filimo.episodes.page.test('/fa/m/29454') && !T.ADAPTERS.filimo.episodes.page.test('/fa/w/tFgfK'), 'series pages only');
 }
 // Found in review (PR #1): Back with Filimo's subtitle menu open left the player.

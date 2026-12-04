@@ -222,7 +222,8 @@
       // grid; keyboardNav moves Filimo's own classes by position on screen.
       keyboardNav: keyboardNav,
       keyboardKeys: KEYBOARD + ' button.selectableItem',
-      episodes: { page: /^\/[a-z]{2}\/m\//, tiles: '.horizontal-list .videoItem' },
+      // Episode tiles say "قسمت <n>"; a film page's recommendation tiles never do.
+      episodes: { page: /^\/[a-z]{2}\/m\//, tiles: '.horizontal-list .videoItem', episode: /قسمت\s*[0-9۰-۹]/ },
       css: KEYBOARD_CSS,
       focusable: FOCUSABLE,
       playButton: null
@@ -427,6 +428,8 @@
     function onKeyDown(e) {
       var code = e.keyCode;
       if (code === KEYS.Enter && adapter.episodes) rememberOpened();
+      // Counted on the page it was pressed on: Back from the player lands before the reset.
+      if (win.location.pathname === visitPath) keysThisVisit += 1;
       if (code === KEYS.Back && fixFocus) leaveFixFocus();
       if (adapter.keyboardNav && DIRS[code]) {
         var keys = toArray(doc.querySelectorAll(adapter.keyboardKeys));
@@ -500,11 +503,14 @@
     var restoreState = 'idle'; // idle | waiting | done, per visit to a series page
     var retries = 0;
     var retryTimer = null;
+    var keysThisVisit = 0; // any key on the page means the viewer took over: no restore
     function loadEpisodes() {
       try { return JSON.parse(win.localStorage.getItem(EPISODES_KEY) || '[]'); } catch (e) { return []; }
     }
     function episodeTiles() {
-      return toArray(doc.querySelectorAll(adapter.episodes.tiles));
+      return toArray(doc.querySelectorAll(adapter.episodes.tiles)).filter(function (t) {
+        return adapter.episodes.episode.test(t.textContent || '');
+      });
     }
     function tileRow(el) {
       return el.closest('.selectableRow');
@@ -521,17 +527,17 @@
       var tiles = episodeTiles();
       var cur = doc.querySelector('.activeItem');
       var i = pickEpisode(loadEpisodes(), tiles.map(function (t) { return episodeKey(t.innerHTML); }));
-      // The viewer already moved into the row, or nothing to go back to.
-      if (!cur || i < 0 || tiles.indexOf(cur) >= 0) return;
+      // The viewer already pressed a key here, or nothing to go back to.
+      if (!cur || keysThisVisit > 0 || i < 0 || tiles.indexOf(cur) >= 0) return;
       moveActive(cur, tiles[i], tileRow, tiles);
       var stride = tiles.length > 1 ? Math.abs(tiles[0].getBoundingClientRect().left - tiles[1].getBoundingClientRect().left) : 0;
       tileRow(tiles[i]).style.marginRight = rowOffset(i, stride); // Filimo's row scroll (right-to-left)
     }
     function checkRestore() {
       var path = win.location.pathname;
-      if (path !== visitPath) { visitPath = path; restoreState = 'idle'; retries = 0; }
+      if (path !== visitPath) { visitPath = path; restoreState = 'idle'; retries = 0; keysThisVisit = 0; }
       if (restoreState !== 'idle' || !adapter.episodes.page.test(path)) return;
-      if (episodeTiles().length < 2) return; // page still loading; new elements call this again
+      if (episodeTiles().length < 1) return; // page still loading; new elements call this again
       if (!doc.querySelector('.activeItem')) {
         if (retryTimer === null && retries < RETRY_MAX) {
           retries += 1;
