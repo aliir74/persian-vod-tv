@@ -2,7 +2,7 @@
 'use strict';
 const assert = require('assert');
 const vm = require('vm');
-const { noHtmlValidators, reorderMaster, preferHls, rewriteText, unrewrite, SITES, routeFor, sheydaRewrite, sheydaUnrewrite, shimFor, injectHtml, handler } = require('./server');
+const { episodesFirstToLast, noHtmlValidators, reorderMaster, preferHls, rewriteText, unrewrite, SITES, routeFor, sheydaRewrite, sheydaUnrewrite, shimFor, injectHtml, handler } = require('./server');
 
 const master = [
   '#EXTM3U', '#360p', '#EXT-X-STREAM-INF:BANDWIDTH=461101,RESOLUTION=640x360,NAME=360p', 'https://s/360.m3u8',
@@ -168,5 +168,23 @@ require('./tvfix.test');
   assert.ok(!('if-none-match' in page) && !('if-modified-since' in page), 'page requests go out unconditional');
   const asset = noHtmlValidators({ accept: '*/*', 'if-none-match': 'W/"a"' });
   assert.strictEqual(asset['if-none-match'], 'W/"a"', 'scripts and images keep their cache');
+}
+// Filimo's series page (Ali, 2026-12-03): the API lists episodes newest first, so on a right-to-left
+// row episode 102 sat on the right where a viewer starts. The row should start at episode 1.
+{
+  const ep = (part) => ({ uid: 'u' + part, movie_title: 'فصل 1 قسمت ' + part, serial: { part: String(part) } });
+  const page = (parts) => JSON.stringify({ data: { one: { uid: 'x' }, episodeBySeason: { title: 't', data: parts.map(ep) } } });
+  const parts = (body) => JSON.parse(body).data.episodeBySeason.data.map((e) => e.serial.part).join(',');
+  assert.strictEqual(parts(episodesFirstToLast(page([102, 101, 100, 1]))), '1,100,101,102', 'newest first is reversed');
+  const up = page([1, 2, 3]);
+  assert.strictEqual(episodesFirstToLast(up), up, 'already first to last: body untouched');
+  const one = page([7]);
+  assert.strictEqual(episodesFirstToLast(one), one, 'a single episode: untouched');
+  const noList = JSON.stringify({ data: { one: { uid: 'x' } } });
+  assert.strictEqual(episodesFirstToLast(noList), noList, 'a film with no episode list: untouched');
+  assert.strictEqual(episodesFirstToLast('not json'), 'not json');
+  // No part number: fall back to the number in the title, Persian digits too.
+  const titled = JSON.stringify({ data: { episodeBySeason: { data: [{ movie_title: 'قسمت ۱۲' }, { movie_title: 'قسمت ۳' }] } } });
+  assert.deepStrictEqual(JSON.parse(episodesFirstToLast(titled)).data.episodeBySeason.data.map((e) => e.movie_title), ['قسمت ۳', 'قسمت ۱۲']);
 }
 console.log('gateway tests: ok');

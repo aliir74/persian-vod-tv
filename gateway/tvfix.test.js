@@ -167,6 +167,38 @@ assert.strictEqual(T.shouldFallback({}), true);
   T.ADAPTERS.filimo.fixInputs({ getElementById: () => null, activeElement: null });
   assert.strictEqual(T.ADAPTERS.sheyda.fixInputs, undefined, 'Sheyda has no text field');
 }
+// Filimo series page (Ali, 2026-12-03): Back from an episode rebuilt the page with focus on the top
+// button and the row reset to its start. tvfix remembers the episode opened and returns to it.
+{
+  assert.strictEqual(T.episodeKey('<div style="background-image: url(&quot;https://x/flmt/mov_29687_419-b.jpg?w=1&quot;)">'), 'mov_29687');
+  assert.strictEqual(T.episodeKey('<div>no image</div>'), null);
+  let list = T.rememberEpisode([], 'mov_1');
+  list = T.rememberEpisode(list, 'mov_2');
+  list = T.rememberEpisode(list, 'mov_1');
+  assert.deepStrictEqual(list, ['mov_1', 'mov_2'], 'latest first, no repeats');
+  let big = [];
+  for (let i = 0; i < 250; i++) big = T.rememberEpisode(big, 'mov_' + i);
+  assert.strictEqual(big.length, 200, 'the memory stays small');
+  assert.strictEqual(T.pickEpisode(['mov_9', 'mov_2', 'mov_1'], ['mov_1', 'mov_2', 'mov_3']), 1, 'the latest one on this page wins');
+  assert.strictEqual(T.pickEpisode(['mov_9'], ['mov_1', 'mov_2']), -1, 'another series: nothing to restore');
+  assert.strictEqual(T.pickEpisode(null, ['mov_1']), -1);
+  // Filimo's own row maths: one tile before the focused one stays visible.
+  assert.strictEqual(T.rowOffset(0, 313), '0px');
+  assert.strictEqual(T.rowOffset(1, 313), '0px');
+  assert.strictEqual(T.rowOffset(20, 313), '-5947px');
+  // moveActive is the class move keyboardNav uses, shared with the restore.
+  const cls = (init) => { const set = new Set(init); return { add: (...c) => c.forEach((x) => set.add(x)), remove: (...c) => c.forEach((x) => set.delete(x)), contains: (c) => set.has(c) }; };
+  const top = { classList: cls(['activeRow']) };
+  const row = { classList: cls([]) };
+  const btn = { row: top, classList: cls(['activeItem', 'lastActive']) };
+  const tiles = [{ row, classList: cls(['lastActive']) }, { row, classList: cls([]) }];
+  T.moveActive(btn, tiles[1], (k) => k.row, tiles);
+  assert.ok(tiles[1].classList.contains('activeItem') && tiles[1].classList.contains('lastActive'), 'tile focused');
+  assert.ok(!tiles[0].classList.contains('lastActive'), 'one lastActive per row');
+  assert.ok(row.classList.contains('activeRow') && !top.classList.contains('activeRow'), 'row focus moves');
+  assert.ok(!btn.classList.contains('activeItem') && btn.classList.contains('lastActive'), 'the button keeps its place for Up');
+  assert.ok(T.ADAPTERS.filimo.episodes.page.test('/fa/m/29454') && !T.ADAPTERS.filimo.episodes.page.test('/fa/w/tFgfK'), 'series pages only');
+}
 // Found in review (PR #1): Back with Filimo's subtitle menu open left the player.
 {
   const f = T.ADAPTERS.filimo;

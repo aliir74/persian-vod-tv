@@ -142,19 +142,51 @@
     });
     var i = nextFocus(box, others.map(function (k) { return k.getBoundingClientRect(); }), dir);
     if (i < 0) return dir === 'up' || dir === 'down' ? 'out' : 'edge';
-    var next = others[i];
+    moveActive(cur, others[i], rowOf, keys);
+    return 'moved';
+  }
+
+  // Move Filimo's focus classes from cur to next as its own navigation does: one activeRow, one
+  // activeItem, and one lastActive per row (the row's remembered position for Up and Down).
+  function moveActive(cur, next, rowOf, keys) {
     var from = rowOf(cur);
     var to = rowOf(next);
     if (from === to) {
       cur.classList.remove('activeItem', 'lastActive');
     } else {
       cur.classList.remove('activeItem');
-      from.classList.remove('activeRow');
+      if (from) from.classList.remove('activeRow');
       to.classList.add('activeRow');
       keys.forEach(function (k) { if (rowOf(k) === to) k.classList.remove('lastActive'); });
     }
     next.classList.add('activeItem', 'lastActive');
-    return 'moved';
+  }
+
+  // Episode memory for Filimo's series page (Ali, 2026-12-03). Back from an episode rebuilds the
+  // page with focus on the top button and the row at its start; tvfix returns to the episode last
+  // opened. A tile is known by the movie id in its image URL.
+  var EPISODES_MAX = 200;
+  function episodeKey(html) {
+    var m = /mov_(\d+)_/.exec(String(html || ''));
+    return m ? 'mov_' + m[1] : null;
+  }
+  function rememberEpisode(list, key) {
+    var out = [key];
+    (list || []).forEach(function (k) { if (k !== key && out.length < EPISODES_MAX) out.push(k); });
+    return out;
+  }
+  // Index in keys of the most recently opened episode that is on this page, or -1.
+  function pickEpisode(list, keys) {
+    var all = list || [];
+    for (var i = 0; i < all.length; i++) {
+      var at = keys.indexOf(all[i]);
+      if (at >= 0) return at;
+    }
+    return -1;
+  }
+  // Filimo's row offset for tile i (its left/right code keeps one tile before the focused one).
+  function rowOffset(i, stride) {
+    return i > 1 ? '-' + Math.round((i - 1) * stride) + 'px' : '0px';
   }
 
   // Per-site selectors. Start values; Task 3.3 tunes them on the TV.
@@ -190,6 +222,7 @@
       // grid; keyboardNav moves Filimo's own classes by position on screen.
       keyboardNav: keyboardNav,
       keyboardKeys: KEYBOARD + ' button.selectableItem',
+      episodes: { page: /^\/[a-z]{2}\/m\//, tiles: '.horizontal-list .videoItem' },
       css: KEYBOARD_CSS,
       focusable: FOCUSABLE,
       playButton: null
@@ -393,6 +426,7 @@
 
     function onKeyDown(e) {
       var code = e.keyCode;
+      if (code === KEYS.Enter && adapter.episodes) rememberOpened();
       if (code === KEYS.Back && fixFocus) leaveFixFocus();
       if (adapter.keyboardNav && DIRS[code]) {
         var keys = toArray(doc.querySelectorAll(adapter.keyboardKeys));
@@ -456,8 +490,66 @@
       });
     }
 
+    // Episode memory (Filimo series page): remember the tile opened with Enter, and on each visit to
+    // a series page put Filimo's focus back on it once Filimo has set its own first focus.
+    var EPISODES_KEY = 'tvfix.episodes';
+    var RESTORE_DELAY_MS = 600; // Filimo sets its first focus about 500 ms after the data lands
+    var RETRY_MS = 200;
+    var RETRY_MAX = 25; // Filimo's first focus is a class change, which the observer below never sees
+    var visitPath = null;
+    var restoreState = 'idle'; // idle | waiting | done, per visit to a series page
+    var retries = 0;
+    var retryTimer = null;
+    function loadEpisodes() {
+      try { return JSON.parse(win.localStorage.getItem(EPISODES_KEY) || '[]'); } catch (e) { return []; }
+    }
+    function episodeTiles() {
+      return toArray(doc.querySelectorAll(adapter.episodes.tiles));
+    }
+    function tileRow(el) {
+      return el.closest('.selectableRow');
+    }
+    function rememberOpened() {
+      if (!adapter.episodes.page.test(win.location.pathname)) return;
+      var cur = doc.querySelector('.activeItem');
+      if (!cur || episodeTiles().indexOf(cur) < 0) return;
+      var key = episodeKey(cur.innerHTML);
+      if (!key) return;
+      try { win.localStorage.setItem(EPISODES_KEY, JSON.stringify(rememberEpisode(loadEpisodes(), key))); } catch (e) { /* storage off */ }
+    }
+    function restoreEpisode() {
+      var tiles = episodeTiles();
+      var cur = doc.querySelector('.activeItem');
+      var i = pickEpisode(loadEpisodes(), tiles.map(function (t) { return episodeKey(t.innerHTML); }));
+      // The viewer already moved into the row, or nothing to go back to.
+      if (!cur || i < 0 || tiles.indexOf(cur) >= 0) return;
+      moveActive(cur, tiles[i], tileRow, tiles);
+      var stride = tiles.length > 1 ? Math.abs(tiles[0].getBoundingClientRect().left - tiles[1].getBoundingClientRect().left) : 0;
+      tileRow(tiles[i]).style.marginRight = rowOffset(i, stride); // Filimo's row scroll (right-to-left)
+    }
+    function checkRestore() {
+      var path = win.location.pathname;
+      if (path !== visitPath) { visitPath = path; restoreState = 'idle'; retries = 0; }
+      if (restoreState !== 'idle' || !adapter.episodes.page.test(path)) return;
+      if (episodeTiles().length < 2) return; // page still loading; new elements call this again
+      if (!doc.querySelector('.activeItem')) {
+        if (retryTimer === null && retries < RETRY_MAX) {
+          retries += 1;
+          retryTimer = win.setTimeout(function () { retryTimer = null; checkRestore(); }, RETRY_MS);
+        }
+        return;
+      }
+      restoreState = 'waiting';
+      win.setTimeout(function () {
+        if (win.location.pathname !== path) return;
+        restoreState = 'done';
+        restoreEpisode();
+      }, RESTORE_DELAY_MS);
+    }
+
     function scheduleMark() {
       if (adapter.fixInputs) adapter.fixInputs(doc); // at once, before the keyboard can open
+      if (adapter.episodes) checkRestore();
       if (markTimer === null) markTimer = win.setTimeout(markFocusables, MARK_DEBOUNCE_MS);
     }
 
@@ -575,6 +667,8 @@
     KEYS: KEYS, HOME: HOME, isHome: isHome, keyAction: keyAction,
     seekTarget: seekTarget, applyMedia: applyMedia, exitPlan: exitPlan,
     nextFocus: nextFocus, shouldFallback: shouldFallback, isTarget: isTarget,
+    moveActive: moveActive, episodeKey: episodeKey, rememberEpisode: rememberEpisode,
+    pickEpisode: pickEpisode, rowOffset: rowOffset,
     ADAPTERS: ADAPTERS, install: install
   };
 

@@ -119,6 +119,26 @@ function reorderMaster(body) {
 // answer only Iranian IPs (400 from Canada), while HLS segments load from anywhere. The TV site's
 // player (chunk 6, video.js) plays only moviePseudo.stream: the 720p entry, else 480p, else the
 // first. So keep only HLS in movie_src and put the HLS master there as the "720p" entry.
+// Filimo's series page lists episodes newest first; on its right-to-left row that puts the last
+// episode where a viewer starts. Reverse a newest-first list so the row starts at episode 1.
+// Anything else (no list, already in order, not JSON) goes back unchanged.
+function episodePart(e) {
+  const part = Number(e && e.serial && e.serial.part);
+  if (part > 0) return part;
+  const m = String((e && e.movie_title) || '').replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).match(/(\d+)\D*$/);
+  return m ? Number(m[1]) : NaN;
+}
+
+function episodesFirstToLast(body) {
+  let j;
+  try { j = JSON.parse(body); } catch { return body; }
+  const list = j && j.data && j.data.episodeBySeason && j.data.episodeBySeason.data;
+  if (!Array.isArray(list) || list.length < 2) return body;
+  if (!(episodePart(list[0]) > episodePart(list[list.length - 1]))) return body;
+  list.reverse();
+  return JSON.stringify(j);
+}
+
 function preferHls(body) {
   let j;
   try { j = JSON.parse(body); } catch { return body; }
@@ -314,6 +334,7 @@ function handler(site) {
           body = site.rewrite(body, origin, route);
           if (site.media) {
             if (/mpegurl/i.test(type) || /\.m3u8/i.test(path)) body = reorderMaster(body);
+            if (/\/partner\/TV\/movie\/uid\//i.test(path)) body = episodesFirstToLast(body);
             if (/\/partner\/TV\/watch\//i.test(path)) {
               const before = body.length;
               body = preferHls(body);
@@ -342,7 +363,7 @@ function handler(site) {
   };
 }
 
-module.exports = { noHtmlValidators, reorderMaster, preferHls, rewriteText, unrewrite, SITES, routeFor, sheydaRewrite, sheydaUnrewrite, shimFor, injectHtml, handler };
+module.exports = { episodesFirstToLast, noHtmlValidators, reorderMaster, preferHls, rewriteText, unrewrite, SITES, routeFor, sheydaRewrite, sheydaUnrewrite, shimFor, injectHtml, handler };
 if (require.main === module) {
   http.createServer(handler(SITES.filimo)).listen(SITES.filimo.port, '0.0.0.0',
     () => console.log(`filimo gateway on :${SITES.filimo.port}, Iran exit ${IRAN_PROXY.href}`));
