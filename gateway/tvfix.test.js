@@ -167,21 +167,30 @@ assert.strictEqual(T.shouldFallback({}), true);
   T.ADAPTERS.filimo.fixInputs({ getElementById: () => null, activeElement: null });
   assert.strictEqual(T.ADAPTERS.sheyda.fixInputs, undefined, 'Sheyda has no text field');
 }
-// Filimo series page (Ali, 2026-12-03): Back from an episode rebuilt the page with focus on the top
-// button and the row reset to its start. tvfix remembers the episode opened and returns to it.
+// Filimo series page (Ali, 2026-12-03, 2026-12-06): the top button and the focused tile named
+// different episodes. Back from the player shows the episode just played; the row follows the page.
 {
-  assert.strictEqual(T.episodeKey('<div style="background-image: url(&quot;https://x/flmt/mov_29687_419-b.jpg?w=1&quot;)">'), 'mov_29687');
-  assert.strictEqual(T.episodeKey('<div>no image</div>'), null);
-  let list = T.rememberEpisode([], 'mov_1');
-  list = T.rememberEpisode(list, 'mov_2');
-  list = T.rememberEpisode(list, 'mov_1');
-  assert.deepStrictEqual(list, ['mov_1', 'mov_2'], 'latest first, no repeats');
-  let big = [];
-  for (let i = 0; i < 250; i++) big = T.rememberEpisode(big, 'mov_' + i);
-  assert.strictEqual(big.length, 200, 'the memory stays small');
-  assert.strictEqual(T.pickEpisode(['mov_9', 'mov_2', 'mov_1'], ['mov_1', 'mov_2', 'mov_3']), 1, 'the latest one on this page wins');
-  assert.strictEqual(T.pickEpisode(['mov_9'], ['mov_1', 'mov_2']), -1, 'another series: nothing to restore');
-  assert.strictEqual(T.pickEpisode(null, ['mov_1']), -1);
+  assert.deepStrictEqual(T.filimoRoute('/fa/m/FNl6W'), { kind: 'm', uid: 'FNl6W' });
+  assert.deepStrictEqual(T.filimoRoute('/fa/w/GfjX5'), { kind: 'w', uid: 'GfjX5' });
+  assert.strictEqual(T.filimoRoute('/fa'), null);
+  const uids = ['FNl6W', 'GfjX5', 'A8nCL'];
+  assert.strictEqual(T.switchAfterPlayer('/fa/w/GfjX5', '/fa/m/FNl6W', uids), 'GfjX5', 'watched 25 from the 23 page: show 25');
+  assert.strictEqual(T.switchAfterPlayer('/fa/w/FNl6W', '/fa/m/FNl6W', uids), null, 'played the page episode: nothing to do');
+  assert.strictEqual(T.switchAfterPlayer('/fa/w/zzzzz', '/fa/m/FNl6W', uids), null, 'another series: leave the page');
+  assert.strictEqual(T.switchAfterPlayer('/fa', '/fa/m/FNl6W', uids), null, 'from home: trust the page');
+  assert.strictEqual(T.switchAfterPlayer(null, '/fa/m/FNl6W', uids), null);
+  assert.strictEqual(T.episodeNumbers('قهوه تلخ - فصل ۱ قسمت ۲۳'), '1:23');
+  assert.strictEqual(T.episodeNumbers('فصل 1 قسمت 23'), '1:23');
+  assert.strictEqual(T.episodeNumbers('قسمت 4'), '1:4');
+  assert.strictEqual(T.episodeNumbers('قهوه تلخ'), null);
+  const titles = ['فصل 1 قسمت 23', 'فصل 1 قسمت 25', 'فصل 1 قسمت 26'];
+  assert.strictEqual(T.pageEpisode('GfjX5', uids, 'قهوه تلخ - فصل ۱ قسمت ۲۳', titles), 1, 'the page uid wins');
+  assert.strictEqual(T.pageEpisode('29454', uids, 'قهوه تلخ - فصل ۱ قسمت ۲۶', titles), 2, 'series uid: match the title numbers');
+  assert.strictEqual(T.pageEpisode('29454', uids, 'قهوه تلخ', titles), -1);
+  const u = (p) => 'http://192.168.1.74:8090' + p;
+  assert.strictEqual(T.playerBackSteps([u('/fa'), u('/fa/m/FNl6W'), u('/fa/w/FNl6W'), u('/fa/w/x24'), u('/fa/w/GfjX5')], 4), 3, 'skip the NextEpisode run');
+  assert.strictEqual(T.playerBackSteps([u('/fa'), u('/fa/m/FNl6W'), u('/fa/w/FNl6W')], 2), 1);
+  assert.strictEqual(T.playerBackSteps([u('/fa'), u('/fa/m/FNl6W')], 1), 1, 'not in the player: one step');
   // Filimo's own row maths: one tile before the focused one stays visible.
   assert.strictEqual(T.rowOffset(0, 313), '0px');
   assert.strictEqual(T.rowOffset(1, 313), '0px');
