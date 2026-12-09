@@ -211,6 +211,83 @@
     return i > 1 ? '-' + Math.round((i - 1) * stride) + 'px' : '0px';
   }
 
+  // Filimo watch progress. The player (chunk 6) posts its position to watch_action.visit_url only
+  // after each 60 s of playback: never on pause, exit, TV off or in the credits. Each reply names the
+  // next post address (visitpost.formAction). What the server keeps decides where the episode
+  // resumes and which episode the series page offers.
+
+  // The fields of a watch reply that the progress posts need, or null.
+  function watchInfo(json) {
+    var seen = 0;
+    function find(o, depth) {
+      if (!o || typeof o !== 'object' || depth > 4 || ++seen > 500) return null;
+      if (o.watch_action && typeof o.watch_action === 'object') return o;
+      for (var k in o) {
+        if (Object.prototype.hasOwnProperty.call(o, k)) {
+          var r = find(o[k], depth + 1);
+          if (r) return r;
+        }
+      }
+      return null;
+    }
+    var w = find(json, 0);
+    var visit = w && w.watch_action.visit_url;
+    if (!visit || !visit.formAction) return null;
+    var cast = w.watch_action.cast_skip_arr || {};
+    var next = w.next_part || {};
+    return {
+      statUrl: visit.formAction, frmId: visit.frm_id, movieId: w.uid,
+      movieType: w.serial && w.serial.enable ? 'serial' : 'film',
+      castS: Number(cast.cast_s) || 0, nextUid: next.enable && next.uid ? next.uid : null,
+      saved: w.watch_action.last_watch_position || null
+    };
+  }
+
+  function isStatBody(body) {
+    return typeof body === 'string' && /(^|&)data(%5B|\[)user_stat(%5D|\])=/.test(body);
+  }
+
+  // The post body, in the player's own format.
+  function statBody(info, stat) {
+    var one = {
+      current_buffer_length: stat.buffered || stat.time, current_player_time: stat.time,
+      playing_buffer_time: 0, current_state: stat.paused ? 'pause' : 'play', playertype: 'vjs'
+    };
+    return ['data%5Buser_stat%5D=' + encodeURIComponent(JSON.stringify([one])),
+      'movie_id=' + encodeURIComponent(info.movieId || ''),
+      'movie_type=' + encodeURIComponent(info.movieType || ''),
+      'frm-id=' + encodeURIComponent(info.frmId == null ? '' : info.frmId)].join('&');
+  }
+
+  // Episodes that reached their credits on this TV, as { uid: { next, at } } in localStorage.
+  // Filimo keeps offering a finished episode, so the series page moves on to the next one.
+  // From uid, the first episode along the chain of finished ones that is not finished itself; null
+  // when uid is not finished.
+  function nextUnwatched(finished, uid) {
+    var seen = {};
+    var cur = uid;
+    while (finished && finished[cur] && finished[cur].next && !seen[cur]) {
+      seen[cur] = true;
+      cur = finished[cur].next;
+    }
+    return cur === uid ? null : cur;
+  }
+  // Keeps the newest max entries.
+  function pruneFinished(finished, max) {
+    var uids = Object.keys(finished || {}).sort(function (x, y) { return finished[y].at - finished[x].at; });
+    var out = {};
+    uids.slice(0, max).forEach(function (u) { out[u] = finished[u]; });
+    return out;
+  }
+
+  // True once playback is in the credits: from Filimo's credits mark (where its "next episode"
+  // button shows), else the last 5% of the episode.
+  function inCredits(t, duration, castS) {
+    if (!(t > 0)) return false;
+    if (castS > 0 && (!(duration > 0) || castS < duration)) return t >= castS;
+    return duration > 0 && isFinite(duration) && t >= duration * 0.95;
+  }
+
   // Per-site selectors. Start values; Task 3.3 tunes them on the TV.
   var FOCUSABLE = '[role=button],[role=menuitem],[role=menuitemradio],[role=option],[role=tab],' +
     '.vjs-control,.vjs-menu-item,button,a[href],input,select,textarea';
@@ -248,7 +325,8 @@
       episodes: { page: /^\/[a-z]{2}\/m\//, tiles: '.horizontal-list .videoItem', episode: /قسمت\s*[0-9۰-۹]/, title: '.interviewTitle' },
       css: KEYBOARD_CSS,
       focusable: FOCUSABLE,
-      playButton: null
+      playButton: null,
+      progress: true
     },
     sheyda: {
       overlay: ['[role=dialog]', '[aria-modal=true]'],
@@ -274,6 +352,7 @@
   var DEFER_MS = 80;
   var EXIT_STEP_MS = 500;
   var MARK_DEBOUNCE_MS = 200;
+  var HIDDEN_RELOAD_MS = 10 * 60 * 1000;
   var DEBUG_POLL_MS = 1000;
   var DEBUG_VALUE_MAX = 200 * 1024;
   var SNAPSHOT_MAX = 5 * 1024 * 1024;
@@ -474,6 +553,11 @@
       // Counted on the page it was pressed on: Back from the player lands before the reset.
       if (win.location.pathname === visitPath) keysThisVisit += 1;
       if (code === KEYS.Back && fixFocus) leaveFixFocus();
+      // Leaving the player removes the video without a pause event: save the position first.
+      if (adapter.progress && (code === KEYS.Back || code === KEYS.MediaStop)) {
+        var pv = findVideo();
+        if (pv && !findOverlay()) saveProgress(pv, code === KEYS.Back ? 'back' : 'stop', false);
+      }
       if (adapter.keyboardNav && DIRS[code]) {
         var keys = toArray(doc.querySelectorAll(adapter.keyboardKeys));
         var res = adapter.keyboardNav(doc, DIRS[code], keys, function (k) { return k.closest('ul'); });
@@ -599,6 +683,12 @@
       var tiles = episodeTiles();
       if (tiles.length < 1) return; // page still loading; new elements call this again
       var played = keysThisVisit > 0 ? null : switchAfterPlayer(arrivedFrom, path, tiles.map(tileUid));
+      // An episode that reached its credits on this TV: show the next one it leads to.
+      if (!played && keysThisVisit === 0 && adapter.progress) {
+        var here = filimoRoute(path);
+        played = here && nextUnwatched(readFinished(), here.uid);
+        if (played) noteProgress('series page ' + here.uid + ' finished, showing ' + played);
+      }
       if (played) {
         restoreState = 'done';
         showEpisode(played); // a new path: the next check starts a fresh visit
@@ -703,7 +793,148 @@
       x.send();
     }
 
-    win.__tvfix = { site: site, version: VERSION, readState: readState, adapter: adapter };
+    // Filimo progress saves (see watchInfo). tvfix sits after the gateway shim, so the URLs seen
+    // here are the site's own; every post address is kept as a gateway path (/__w/..., /__a/...).
+    var LOG_KEY = 'tvfix.progressLog'; // localStorage: survives a reload or an app restart
+    var progress = { info: null, statUrl: null, used: {}, credits: false, hiddenAt: 0, last: null, log: [] };
+    try { progress.log = JSON.parse(win.localStorage.getItem(LOG_KEY)) || []; } catch (e) { progress.log = []; }
+    function gatewayPath(url) {
+      var u = String(url || '');
+      if (u.indexOf(win.location.origin) === 0) u = u.slice(win.location.origin.length);
+      else if (/^https?:\/\/(www\.)?filimo\.com/i.test(u)) u = '/__w' + u.replace(/^https?:\/\/[^\/]+/, '');
+      else if (/^https?:\/\/api\.filimo\.com/i.test(u)) u = '/__a' + u.replace(/^https?:\/\/[^\/]+/, '');
+      else if (/^https?:/i.test(u)) return null;
+      if (u.charAt(0) !== '/') u = '/' + u;
+      return /^\/__[wa]\//.test(u) ? u : '/__w' + u;
+    }
+    function replyJson(x) {
+      if (x.response && typeof x.response === 'object') return x.response;
+      try { return JSON.parse(x.responseText); } catch (e) { return null; }
+    }
+    function noteProgress(what) {
+      progress.log.push(new Date().toISOString().slice(11, 19) + ' ' + what);
+      if (progress.log.length > 60) progress.log.shift();
+      try { win.localStorage.setItem(LOG_KEY, JSON.stringify(progress.log)); } catch (e) { /* storage off */ }
+      if (dbgOn) dbgSend({ type: 'progress', what: what });
+    }
+    // Filimo ignores a post that runs ahead of the last one faster than real time (posting the
+    // full length from the credits mark was dropped, 2026-12-09), so every post sends the real time.
+    var FINISHED_KEY = 'tvfix.finished';
+    var FINISHED_MAX = 100;
+    function readFinished() {
+      try { return JSON.parse(win.localStorage.getItem(FINISHED_KEY)) || {}; } catch (e) { return {}; }
+    }
+    function writeFinished(map) {
+      try { win.localStorage.setItem(FINISHED_KEY, JSON.stringify(pruneFinished(map, FINISHED_MAX))); } catch (e) { /* storage off */ }
+    }
+    function saveProgress(v, why, beacon) {
+      var p = progress;
+      if (!p.info || !p.statUrl || !v || !(v.currentTime > 0)) return;
+      var t = Math.floor(v.currentTime);
+      var now = Date.now();
+      if (p.last && p.last.t === t && now - p.last.at < 3000) return; // pause and hide together
+      p.last = { t: t, at: now };
+      var buffered = 0;
+      try { if (v.buffered.length) buffered = v.buffered.end(v.buffered.length - 1); } catch (e) { /* none */ }
+      var body = statBody(p.info, { time: t, buffered: buffered, paused: v.paused });
+      var url = win.location.origin + p.statUrl;
+      p.used[p.statUrl] = true;
+      noteProgress(why + ' t=' + t);
+      if (beacon && win.navigator.sendBeacon) {
+        try {
+          if (win.navigator.sendBeacon(url, new win.Blob([body], { type: 'application/x-www-form-urlencoded; charset=UTF-8' }))) return;
+        } catch (e) { /* fall through to XHR */ }
+      }
+      var x = new win.XMLHttpRequest();
+      x.open('POST', url);
+      x.setRequestHeader('content-type', 'application/x-www-form-urlencoded; charset=UTF-8');
+      x.send(body);
+    }
+    function onStatReply(x) {
+      var j = replyJson(x);
+      var post = j && j.visitpost;
+      if (post && post.type === 'success' && post.formAction) progress.statUrl = gatewayPath(post.formAction) || progress.statUrl;
+      noteProgress('reply ' + x.status + (post ? ' ' + post.type : ''));
+    }
+    function onWatchReply(x) {
+      var info = watchInfo(replyJson(x));
+      if (!info) return;
+      progress.info = info;
+      progress.statUrl = gatewayPath(info.statUrl);
+      var map = readFinished();
+      if (map[info.movieId]) { delete map[info.movieId]; writeFinished(map); }
+      progress.credits = false;
+      progress.last = null;
+      var saved = info.saved || {};
+      noteProgress('watch ' + info.movieId + ' saved=' + saved.last_second + 's/' + saved.percent + '% cast_s=' + info.castS + ' next=' + info.nextUid);
+    }
+    function installProgress() {
+      var XHR = win.XMLHttpRequest;
+      if (!XHR || !XHR.prototype) return;
+      var proto = XHR.prototype;
+      var open = proto.open;
+      var send = proto.send;
+      proto.open = function (method, url) {
+        var path = gatewayPath(url);
+        // The player posts to the address it was given first; after a tvfix post the server
+        // expects the newer one.
+        if (path && progress.used[path] && progress.statUrl && !progress.used[progress.statUrl]) {
+          arguments[1] = win.location.origin + progress.statUrl;
+          path = progress.statUrl;
+        }
+        this.__tvfixReq = { method: String(method).toUpperCase(), url: String(url), path: path };
+        return open.apply(this, arguments);
+      };
+      proto.send = function (body) {
+        var req = this.__tvfixReq;
+        var x = this;
+        if (req && req.method === 'POST' && isStatBody(body)) {
+          if (req.path) progress.used[req.path] = true;
+          x.addEventListener('load', function () { onStatReply(x); });
+        } else if (req && /partner\/TV\/watch\/uid\//.test(req.url)) {
+          x.addEventListener('load', function () { onWatchReply(x); });
+        }
+        return send.call(this, body);
+      };
+      doc.addEventListener('timeupdate', function (e) {
+        var v = e.target;
+        if (!progress.info || !v || v.tagName !== 'VIDEO') return;
+        var now = inCredits(v.currentTime, v.duration, progress.info.castS);
+        if (now === progress.credits) return;
+        progress.credits = now;
+        if (!now) return;
+        saveProgress(v, 'credits', false);
+        if (progress.info.nextUid) {
+          var map = readFinished();
+          map[progress.info.movieId] = { next: progress.info.nextUid, at: Date.now() };
+          writeFinished(map);
+        }
+      }, true);
+      doc.addEventListener('pause', function (e) {
+        var v = e.target;
+        if (v && v.tagName === 'VIDEO' && !v.ended) saveProgress(v, 'pause', false);
+      }, true);
+      doc.addEventListener('visibilitychange', function () {
+        var v = findVideo() || doc.querySelector('video');
+        if (doc.hidden) {
+          progress.hiddenAt = Date.now();
+          saveProgress(v, 'hidden', false);
+          return;
+        }
+        var away = progress.hiddenAt ? Date.now() - progress.hiddenAt : 0;
+        progress.hiddenAt = 0;
+        noteProgress('visible after ' + Math.round(away / 1000) + 's');
+        // After TV standby the paused player's stream links have expired and it hangs; a reload
+        // starts the same episode from the position saved above.
+        if (v && away > HIDDEN_RELOAD_MS && /^\/[a-z]{2}\/w\//.test(win.location.pathname)) win.location.reload();
+      }, false);
+      win.addEventListener('pagehide', function () {
+        saveProgress(findVideo() || doc.querySelector('video'), 'pagehide', true);
+      }, false);
+    }
+    if (adapter.progress) installProgress();
+
+    win.__tvfix = { site: site, version: VERSION, readState: readState, adapter: adapter, progress: progress };
 
     if (win.tizen && win.tizen.tvinputdevice) {
       MEDIA_NAMES.forEach(function (k) {
@@ -739,6 +970,8 @@
     KEYS: KEYS, HOME: HOME, isHome: isHome, keyAction: keyAction,
     seekTarget: seekTarget, applyMedia: applyMedia, exitPlan: exitPlan,
     nextFocus: nextFocus, shouldFallback: shouldFallback, isTarget: isTarget,
+    watchInfo: watchInfo, isStatBody: isStatBody, statBody: statBody, inCredits: inCredits,
+    nextUnwatched: nextUnwatched, pruneFinished: pruneFinished,
     moveActive: moveActive, filimoRoute: filimoRoute, switchAfterPlayer: switchAfterPlayer,
     episodeNumbers: episodeNumbers, pageEpisode: pageEpisode, playerBackSteps: playerBackSteps, rowOffset: rowOffset,
     ADAPTERS: ADAPTERS, install: install
