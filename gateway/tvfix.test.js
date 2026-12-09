@@ -60,6 +60,29 @@ for (const code of [...Object.keys(dirs), '13']) {
 }
 assert.strictEqual(T.keyAction(65, st()), null, 'other keys are not touched');
 
+// Scrubbing in Sheyda's player (found on the TV, 2026-12-09): with arrows and OK only, the
+// timeline was out of reach. Bar hidden: Left/Right seek and stay in scrub mode until Up, Down or
+// OK hand the keys back; with the bar (or the skip prompt) on screen, the player keeps them.
+{
+  const sp = (over) => st(Object.assign({ site: 'sheyda', pathname: '/w/x', hasVideo: true, scrub: true, seekable: true, controlsShown: false, scrubbing: false }, over));
+  assert.deepStrictEqual(T.keyAction(39, sp()), { do: 'scrub', delta: 1 }, 'Right with the bar hidden');
+  assert.deepStrictEqual(T.keyAction(37, sp()), { do: 'scrub', delta: -1 }, 'Left with the bar hidden');
+  assert.deepStrictEqual(T.keyAction(39, sp({ controlsShown: true, scrubbing: true })), { do: 'scrub', delta: 1 }, 'keeps scrubbing once the bar is up');
+  assert.deepStrictEqual(T.keyAction(39, sp({ controlsShown: true })), { do: 'defer', dir: 'right' }, 'bar up, not scrubbing: buttons');
+  for (const code of [38, 40, 13]) {
+    assert.deepStrictEqual(T.keyAction(code, sp({ scrubbing: true, controlsShown: true })), { do: 'end-scrub' }, `${code} ends scrubbing`);
+  }
+  assert.deepStrictEqual(T.keyAction(38, sp()), { do: 'defer', dir: 'up' }, 'Up with the bar hidden: the player shows its bar');
+  assert.deepStrictEqual(T.keyAction(10009, sp({ scrubbing: true })), { do: 'back' }, 'Back still leaves the player');
+  assert.notDeepStrictEqual(T.keyAction(39, sp({ seekable: false })), { do: 'scrub', delta: 1 }, 'live channel: no scrubbing');
+  assert.notDeepStrictEqual(T.keyAction(39, sp({ overlayOpen: true })), { do: 'scrub', delta: 1 }, 'quality dialog keeps the arrows');
+  assert.notDeepStrictEqual(T.keyAction(39, sp({ hasVideo: false })), { do: 'scrub', delta: 1 }, 'no video: no scrubbing');
+  assert.deepStrictEqual(T.keyAction(39, sp({ scrub: false, site: 'filimo', noFallback: true })), null, 'Filimo untouched');
+  assert.strictEqual(T.ADAPTERS.sheyda.scrub, true);
+  assert.ok(!T.ADAPTERS.filimo.scrub, 'Filimo has its own seeking');
+  assert.deepStrictEqual([0, 2, 3, 7, 8, 30].map(T.scrubStep), [10, 10, 30, 30, 60, 60], 'a held key speeds up');
+}
+
 // Task 2.2: media commands and exit plan
 assert.strictEqual(T.seekTarget(5, 100, -10), 0);
 assert.strictEqual(T.seekTarget(95, 100, 10), 100);
@@ -334,6 +357,8 @@ const press = (calls, keyCode, type = 'keydown') => {
   assert.ok(style && style.id === 'tvfix-style', 'focus ring style added');
   assert.ok(/\[data-tvfix-focus\]\s*\{[^}]*outline: 4px solid #fff !important/.test(style.textContent), 'tvfix focus rule');
   assert.ok(/(^|\})\s*:focus-visible\s*\{/.test(style.textContent), ':focus-visible is its own rule');
+  assert.ok(/\[data-tvfix-scrub\]\s*\{[^}]*outline: 4px solid #fff/.test(style.textContent), 'timeline ring while scrubbing');
+  assert.ok(/html\.tvfix-scrubbing button\s*\{\s*border-color: transparent !important/.test(style.textContent), 'one ring while scrubbing');
   // Ali's pick (2026-12-02, option B): Sheyda text 125% (16px root to 20px), side-menu labels on one line.
   assert.ok(/html\s*\{\s*font-size:\s*20px !important/.test(style.textContent), 'Sheyda root font is 20px');
   assert.ok(/nav a, nav a \*\s*\{\s*white-space:\s*nowrap !important/.test(style.textContent), 'Sheyda menu labels stay on one line');

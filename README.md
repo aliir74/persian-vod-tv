@@ -46,7 +46,8 @@ TV video player ──────────> stream*.asset.filimo.com       (
 The gateway also injects `gateway/tvfix.js` into every page of both sites. It fixes the Samsung
 remote: Back goes up one level and exits the app on the home screen, the media keys (play, pause,
 stop, rewind, fast-forward) drive the player, and the arrows can reach every player and menu
-control, with a visible focus ring.
+control, with a visible focus ring. In Sheyda's player, Left/Right with the control bar hidden jump
+10 seconds back or ahead (hold to go faster); Up, Down or OK hand the arrows back to the buttons.
 
 The gateway is plain Node.js with no dependencies. It rewrites Filimo's API addresses to itself,
 switches the TV player from MP4 links (Iran-only) to the HLS stream, and serves the 720p variant
