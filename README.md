@@ -74,6 +74,24 @@ Sign in on the TV with the code it shows: filimo.com/activate for Filimo, sheyda
 After upgrading from a version that opened Sheyda directly, sign in to Sheyda once more: the app now
 opens it through the gateway, which is a new site for the TV's storage.
 
+## Test on the computer first
+
+`node scripts/local.js filimo` (or `sheyda`) opens the app in desktop Chrome the way the TV runs it:
+the launcher page first, then the site through the gateway at 1920x1080 with a TV user agent and this
+checkout's `gateway/tvfix.js`. So remote-control changes can be tried before a gateway deploy or a TV
+install. Keys: Esc or Backspace = Back, Space = Play/Pause, `[` = Play, `]` = Pause, `s` = Stop,
+`,` = Rewind, `.` = Fast forward; arrows and Enter as on the remote. Back on the site's home shows
+"App exited", where the TV would close the app.
+
+Each app keeps its own Chrome profile in `~/.persian-vod-tv-local/`, so you sign in once. A new
+Filimo profile copies the TV's login backup from `~/.persian-vod-tv-backup` if there is one; Sheyda's
+only with `--seed-login`, since its tokens can rotate and sign the TV out. `--fresh` starts a new
+profile; `--gateway-tvfix` uses the gateway's tvfix instead. Chrome's DevTools port (Filimo 9333,
+Sheyda 9334) works with `TV_DEBUG=127.0.0.1:9333 node scripts/tv-cdp.js shot x.png`.
+
+The Tizen TV emulator in Tizen Studio is not an option on Apple Silicon Macs: it is an x86 virtual
+machine that needs Intel HAXM.
+
 ## Adding a service
 
 Add `apps/<name>/` with a `config.xml` (a new `tizen:application` id) and an `index.html` that opens
