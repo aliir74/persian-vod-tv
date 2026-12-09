@@ -393,3 +393,37 @@ const press = (calls, keyCode, type = 'keydown') => {
     assert.ok(key && key.code === 37 && key.action === null && key.defaultPrevented === false, 'keydown is reported');
   }
 }
+
+// Filimo watch progress: the watch reply's post address, the player's post format, the credits mark.
+{
+  const reply = { data: { attributes: {
+    uid: 'ep7', serial: { enable: true }, next_part: { uid: 'ep8', enable: true },
+    watch_action: { visit_url: { formAction: '/api/visit/abc', frm_id: 12 }, cast_skip_arr: { cast_s: 2500 } },
+  } } };
+  assert.deepStrictEqual(T.watchInfo(reply), { statUrl: '/api/visit/abc', frmId: 12, movieId: 'ep7', movieType: 'serial', castS: 2500, nextUid: 'ep8', saved: null });
+  assert.strictEqual(T.watchInfo({ data: {} }), null, 'no watch_action');
+  assert.strictEqual(T.watchInfo(null), null);
+
+  const body = T.statBody({ movieId: 'ep7', movieType: 'serial', frmId: 12 }, { time: 600, buffered: 630, paused: true });
+  assert.ok(T.isStatBody(body), 'our body reads as a stat post');
+  const params = new URLSearchParams(body);
+  assert.deepStrictEqual(JSON.parse(params.get('data[user_stat]')),
+    [{ current_buffer_length: 630, current_player_time: 600, playing_buffer_time: 0, current_state: 'pause', playertype: 'vjs' }]);
+  assert.deepStrictEqual([params.get('movie_id'), params.get('movie_type'), params.get('frm-id')], ['ep7', 'serial', '12']);
+  assert.strictEqual(T.isStatBody('movie_id=1'), false);
+  assert.strictEqual(T.isStatBody(null), false);
+
+  const fin = { e32: { next: 'e33', at: 1 }, e33: { next: 'e34', at: 2 }, loop: { next: 'loop', at: 3 } };
+  assert.strictEqual(T.nextUnwatched(fin, 'e32'), 'e34', 'follows finished episodes to the first unfinished');
+  assert.strictEqual(T.nextUnwatched(fin, 'e34'), null, 'an unfinished episode stays');
+  assert.strictEqual(T.nextUnwatched(fin, 'loop'), null, 'a loop ends');
+  assert.strictEqual(T.nextUnwatched(null, 'e32'), null);
+  assert.deepStrictEqual(Object.keys(T.pruneFinished(fin, 2)).sort(), ['e33', 'loop'], 'keeps the newest');
+
+  assert.strictEqual(T.inCredits(2499, 2700, 2500), false);
+  assert.strictEqual(T.inCredits(2500, 2700, 2500), true, 'from the credits mark');
+  assert.strictEqual(T.inCredits(2560, 2700, 0), false, 'no mark: last 5% only');
+  assert.strictEqual(T.inCredits(2566, 2700, 0), true);
+  assert.strictEqual(T.inCredits(2500, 2700, 9999), false, 'a mark past the end is ignored');
+  assert.strictEqual(T.inCredits(0, 2700, 2500), false);
+}
