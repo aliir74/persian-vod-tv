@@ -18,8 +18,19 @@
     return !!HOME[site] && HOME[site].test(pathname) && !search;
   }
 
-  // state: { site, pathname, search, overlayOpen, hasVideo, paused, fixFocus }
+  // state: { site, pathname, search, overlayOpen, hasVideo, paused, fixFocus, scrub, seekable,
+  // scrubbing, controlsShown }
   function keyAction(keyCode, state) {
+    // Scrubbing (Sheyda): with only arrows and OK, the timeline was out of reach (Left/Right walk
+    // the buttons; found on the TV, 2026-12-09). With the player's bar hidden, Left/Right seek and
+    // keep seeking until Up, Down or OK hands the keys back to the player's buttons.
+    if (state.scrub && state.hasVideo && state.seekable && !state.overlayOpen) {
+      if (keyCode === KEYS.Left || keyCode === KEYS.Right) {
+        if (state.scrubbing || !state.controlsShown) return { do: 'scrub', delta: keyCode === KEYS.Left ? -1 : 1 };
+      } else if (state.scrubbing && (DIRS[keyCode] || keyCode === KEYS.Enter)) {
+        return { do: 'end-scrub' };
+      }
+    }
     if (keyCode === KEYS.Back) {
       if (state.overlayOpen) return { do: 'close-overlay' };
       if (isHome(state.site, state.pathname, state.search)) return { do: 'exit' };
@@ -49,6 +60,14 @@
     var t = current + delta;
     if (isFinite(duration) && t > duration) t = duration;
     return t < 0 ? 0 : t;
+  }
+
+  // Seconds per scrub press; streak counts the presses before it that came in quick succession
+  // (holding the key repeats it), so a held key speeds up.
+  function scrubStep(streak) {
+    if (streak < 3) return 10;
+    if (streak < 8) return 30;
+    return 60;
   }
 
   // action: a media action from keyAction. goBack leaves the player (Stop).
@@ -334,6 +353,7 @@
       // with their own "بستن" button, and Sheyda's Back leaves the player with one open (seen on
       // the TV, 2026-12-04). A visible Close button marks the dialog; Back clicks it.
       closeText: 'بستن',
+      scrub: true,
       closeOverlay: function (el, win) {
         if (el && el.tagName === 'BUTTON' && el.textContent.trim() === 'بستن') return el.click();
         return closeOverlayDefault(el, win);
@@ -344,12 +364,15 @@
       // Ali's pick (2026-12-02, option B): Sheyda sizes text in rem from a 16px root, which reads
       // too small on a 1920x1080 TV. 20px scales all text and spacing by 125%; the side-menu labels
       // then wrap, so keep them on one line.
-      css: 'html { font-size: 20px !important; }\nnav a, nav a * { white-space: nowrap !important; }\n'
+      // While scrubbing, the player's purple button ring (a border) would be a second focus.
+      css: 'html { font-size: 20px !important; }\nnav a, nav a * { white-space: nowrap !important; }\n' +
+        'html.tvfix-scrubbing button { border-color: transparent !important; }\n'
     }
   };
   var MEDIA_NAMES = ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaRewind', 'MediaFastForward'];
   var VERSION = '0.2.0';
   var DEFER_MS = 80;
+  var SCRUB_CHAIN_MS = 600;
   var EXIT_STEP_MS = 500;
   var MARK_DEBOUNCE_MS = 200;
   var HIDDEN_RELOAD_MS = 10 * 60 * 1000;
@@ -384,6 +407,9 @@
     var markTimer = null;
     var dbgOn = false;
     var dbgEarly = [];
+    var scrubbing = false;
+    var scrubStreak = 0;
+    var lastScrub = 0;
 
     function rectOf(el) {
       return el.getBoundingClientRect();
@@ -430,12 +456,54 @@
       return null;
     }
 
+    // The player's own controls (bar, skip prompt, error screen) are on screen.
+    function controlsShown(v) {
+      var root = v && v.parentElement;
+      return !!root && toArray(root.querySelectorAll('button')).some(visible);
+    }
+
+    // The timeline: the bar whose first child is the played part, sized as a percentage.
+    function findTimeline(v) {
+      var root = v && v.parentElement;
+      if (!root) return null;
+      var bars = toArray(root.querySelectorAll('div')).filter(function (d) {
+        var c = d.firstElementChild;
+        return !!c && /%$/.test(c.style.width || '') && rectOf(d).width > 400;
+      });
+      return bars[0] || null;
+    }
+
+    function endScrub() {
+      var marked = toArray(doc.querySelectorAll('[data-tvfix-scrub]'));
+      marked.forEach(function (el) { el.removeAttribute('data-tvfix-scrub'); });
+      if (doc.documentElement.classList) doc.documentElement.classList.remove('tvfix-scrubbing');
+      scrubbing = false;
+      scrubStreak = 0;
+    }
+
+    function scrub(v, direction) {
+      var now = Date.now();
+      scrubStreak = scrubbing && now - lastScrub < SCRUB_CHAIN_MS ? scrubStreak + 1 : 0;
+      lastScrub = now;
+      scrubbing = true;
+      if (doc.documentElement.classList) doc.documentElement.classList.add('tvfix-scrubbing');
+      v.currentTime = seekTarget(v.currentTime, v.duration, direction * scrubStep(scrubStreak));
+      // The player shows its bar on mouse movement and hides it again after a few seconds.
+      try {
+        v.parentElement.dispatchEvent(new win.MouseEvent('mousemove', { bubbles: true, clientX: win.innerWidth / 2, clientY: win.innerHeight / 2 }));
+      } catch (e) { /* old engine */ }
+      var bar = findTimeline(v);
+      if (bar) bar.setAttribute('data-tvfix-scrub', '');
+    }
+
     function readState() {
       var v = findVideo();
       return {
         site: site, pathname: win.location.pathname, search: win.location.search,
         overlayOpen: !!findOverlay(), hasVideo: !!v, paused: v ? !!v.paused : false, fixFocus: fixFocus,
-        noFallback: adapter.fallback === false
+        noFallback: adapter.fallback === false,
+        scrub: !!adapter.scrub, seekable: !!v && isFinite(v.duration) && v.duration > 0,
+        scrubbing: scrubbing, controlsShown: adapter.scrub ? controlsShown(v) : true
       };
     }
 
@@ -553,6 +621,7 @@
       // Counted on the page it was pressed on: Back from the player lands before the reset.
       if (win.location.pathname === visitPath) keysThisVisit += 1;
       if (code === KEYS.Back && fixFocus) leaveFixFocus();
+      if (scrubbing && (code === KEYS.Back || !findVideo())) endScrub();
       // Leaving the player removes the video without a pause event: save the position first.
       if (adapter.progress && (code === KEYS.Back || code === KEYS.MediaStop)) {
         var pv = findVideo();
@@ -577,6 +646,13 @@
       }
       if (!action) return;
       if (action.do === 'release') return leaveFixFocus(); // the site gets this key
+      if (action.do === 'end-scrub') return endScrub(); // the player gets this key
+      if (action.do === 'scrub') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        handled[code] = true;
+        return scrub(findVideo(), action.delta);
+      }
       if (action.do === 'defer') return deferArrow(action.dir);
       if (action.do === 'move') {
         var from = connected(focused) ? rectOf(focused) : startRect();
@@ -951,7 +1027,7 @@
     // Two rules: Chromium below 86 drops a combined rule whole, as it does not know :focus-visible.
     var style = doc.createElement('style');
     style.id = 'tvfix-style';
-    style.textContent = '[data-tvfix-focus] {' + RING + '}\n:focus-visible {' + RING + '}\n' + (adapter.css || '');
+    style.textContent = '[data-tvfix-focus] {' + RING + '}\n[data-tvfix-scrub] {' + RING + '}\n:focus-visible {' + RING + '}\n' + (adapter.css || '');
     (doc.head || doc.documentElement).appendChild(style);
 
     // document.body is null while this runs in <head>, so watch the root element.
@@ -968,7 +1044,7 @@
 
   var api = {
     KEYS: KEYS, HOME: HOME, isHome: isHome, keyAction: keyAction,
-    seekTarget: seekTarget, applyMedia: applyMedia, exitPlan: exitPlan,
+    seekTarget: seekTarget, scrubStep: scrubStep, applyMedia: applyMedia, exitPlan: exitPlan,
     nextFocus: nextFocus, shouldFallback: shouldFallback, isTarget: isTarget,
     watchInfo: watchInfo, isStatBody: isStatBody, statBody: statBody, inCredits: inCredits,
     nextUnwatched: nextUnwatched, pruneFinished: pruneFinished,
