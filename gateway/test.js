@@ -132,6 +132,7 @@ const call = (site, url, ip = '127.0.0.1', method = 'GET', body = '') => {
   assert.strictEqual(launcherAction({ navType: 'navigate', persisted: true }), 'exit');
 }
 require('./tvfix.test');
+require('../scripts/local.test');
 // Debug channel: off unless TVFIX_DEBUG=1
 {
   process.env.TVFIX_DEBUG_LOG = require('path').join(require('os').tmpdir(), `tvfix-debug-test-${process.pid}.log`);
