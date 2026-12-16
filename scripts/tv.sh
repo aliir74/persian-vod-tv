@@ -29,5 +29,7 @@ echo "wgt: $OUT/$APP.wgt"
 TV="${2:-${TV_IP:?pass the TV IP or set TV_IP}}"
 APP_ID="$(sed -n 's/.*tizen:application id="\([^"]*\)".*/\1/p' "apps/$APP/config.xml")"
 "$SDB" connect "$TV:26101" >/dev/null
-"$TIZEN" install -n "$OUT/$APP.wgt" -s "$TV:26101" | grep -E "installed|error|fail" || true
-"$SDB" -s "$TV:26101" shell 0 execute "$APP_ID" | tail -1
+. scripts/tv-commands.sh
+tv_check_output '^[[:space:]]*(Tizen application is successfully installed|Installed the package: Id\(.+\)|install completed)[.[:space:]]*$' \
+  "$TIZEN" install -n "$OUT/$APP.wgt" -s "$TV:26101"
+tv_launch

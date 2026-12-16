@@ -71,6 +71,9 @@ node gateway/test.js                                        # tests
 4. `scripts/tv.sh sheyda` or `scripts/tv.sh filimo`. Both apps need `GATEWAY` set and the gateway
    running (Sheyda uses the same host on port 8091; set `GATEWAY_SHEYDA` to change it).
 
+The installer waits for Tizen to confirm installation before it starts the app. If installation
+or launch fails, it prints the tool's output and exits with an error.
+
 Sign in on the TV with the code it shows: filimo.com/activate for Filimo, www.sheyda.ir/atv for Sheyda.
 For an existing Sheyda installation, update the gateway first, then reinstall Sheyda 0.3.1 or later.
 This avoids a permanent redirect the TV may have cached. If the old app opened Sheyda directly,
