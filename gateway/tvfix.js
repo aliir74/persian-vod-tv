@@ -235,7 +235,8 @@
     return Math.round(Math.max(0, count - slots) * stride);
   }
   function rowOffset(i, stride, count, width) {
-    var shift = Math.round(Math.max(0, (i - 1) * stride));
+    var preceding = width > 0 && width < 2 * stride ? 0 : 1;
+    var shift = Math.round(Math.max(0, (i - preceding) * stride));
     return -Math.min(shift, rowLimit(stride, count, width)) + 'px';
   }
 

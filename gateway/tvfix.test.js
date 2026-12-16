@@ -221,6 +221,7 @@ assert.strictEqual(T.shouldFallback({}), true);
   assert.strictEqual(T.rowOffset(101, 313, 102, 1834), '-30361px', 'five complete tiles at the end, clear of the remote');
   assert.strictEqual(T.rowOffset(2, 313, 3, 1834), '0px', 'no scrolling when all episodes fit');
   assert.strictEqual(T.rowOffset(20, 313, 102, 1834), '-5947px', 'the middle still leaves a preceding tile');
+  assert.strictEqual(T.rowOffset(1, 417, 2, 800), '-417px', 'when only one fits, show the focused tile');
   // moveActive is the class move keyboardNav uses, shared with the restore.
   const cls = (init) => { const set = new Set(init); return { add: (...c) => c.forEach((x) => set.add(x)), remove: (...c) => c.forEach((x) => set.delete(x)), contains: (c) => set.has(c) }; };
   const top = { classList: cls(['activeRow']) };
