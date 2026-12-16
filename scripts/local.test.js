@@ -3,6 +3,22 @@
 const assert = require('assert');
 const vm = require('vm');
 const L = require('./local');
+const { appPage } = require('./tv-cdp');
+
+// Chrome can promote its own Settings tab after a key press. Both clients must keep
+// targeting the app, including the initial blank page used on a TV.
+{
+  const settings = { type: 'page', url: 'chrome://settings/help' };
+  const worker = { type: 'service_worker', url: 'https://example.com/sw.js' };
+  for (const url of ['about:blank', 'file:///index.html', 'http://127.0.0.1:8090/fa', 'https://tv.sheyda.ir/']) {
+    const app = { type: 'page', url };
+    assert.strictEqual(appPage([settings, worker, app]), app);
+  }
+  assert.strictEqual(appPage([settings, worker]), undefined);
+  assert.strictEqual(appPage([]), undefined);
+  const tv = { url: 'file:///index.html' };
+  assert.strictEqual(appPage([{ type: 'page', url: 'about:blank' }, tv]), tv);
+}
 
 // Sheyda's gateway: GATEWAY_SHEYDA wins, else GATEWAY's host on 8091 (as scripts/gateways.sh).
 assert.strictEqual(L.gatewayFor('filimo', 'http://10.0.0.5:8090', ''), 'http://10.0.0.5:8090');

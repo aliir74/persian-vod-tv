@@ -17,6 +17,14 @@ assert.deepStrictEqual(reorderMaster(no720).split('\n').filter((l) => l.startsWi
   ['https://s/1080.m3u8', 'https://s/360.m3u8', 'https://s/144.m3u8'], 'no 720p: keep all, high to low');
 assert.ok(reorderMaster(master).startsWith('#EXTM3U\n'));
 assert.strictEqual(reorderMaster('#EXTM3U\n#EXTINF:6,\nseg1.ts\n'), '#EXTM3U\n#EXTINF:6,\nseg1.ts\n', 'media playlists untouched');
+{
+  const audio = '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="fa",NAME="fa",URI="fa.m3u8"';
+  const withAudio = ['#EXTM3U', '#EXT-X-STREAM-INF:RESOLUTION=1280x720,AUDIO="fa"', 'hd.m3u8',
+    audio, '#EXT-X-STREAM-INF:RESOLUTION=640x360,AUDIO="fa"', 'sd.m3u8', ''].join('\n');
+  const selected = reorderMaster(withAudio);
+  assert.ok(selected.includes(audio), 'shared audio survives removal of the following variant');
+  assert.ok(selected.includes('hd.m3u8') && !selected.includes('sd.m3u8'));
+}
 
 const hls = { src: 'http://gw/__w/external/sb/v1/m3u8/x.m3u8', type: 'application/vnd.apple.mpegurl', label: 'auto' };
 const mp4 = { src: 'https://stream1.asset.filimo.com/a-360p.mp4', type: 'video/mp4', label: '360p', default: true };
@@ -30,6 +38,21 @@ for (const [name, wrap] of [['flat (TV app)', (a) => ({ data: a })], ['JSON:API'
   assert.strictEqual(a.moviePseudo.stream[0].label, '720p', `${name}: labelled 720p so the player picks it`);
 }
 assert.strictEqual(preferHls('not json'), 'not json');
+{
+  const noSource = { type: 'application/x-mpegURL' };
+  for (const sources of [[null, mp4, noSource, hls], [null, [null, noSource, mp4, hls]], [[mp4], [hls]]]) {
+    const reply = preferHls(JSON.stringify({ data: { movie_src: sources, moviePseudo: pseudo } }));
+    const data = JSON.parse(reply).data;
+    assert.deepStrictEqual(data.movie_src.flat().map(s => s.src), [hls.src], 'only playable HLS sources survive');
+    assert.strictEqual(data.moviePseudo.stream[0].src, hls.src);
+  }
+  const noHls = JSON.stringify({ data: { movie_src: [null, [noSource, mp4]], moviePseudo: pseudo } });
+  assert.strictEqual(preferHls(noHls), noHls, 'no usable HLS link: leave the fallback alone');
+  for (const moviePseudo of [undefined, null, { stream: null }]) {
+    const out = JSON.parse(preferHls(JSON.stringify({ data: { movie_src: [hls], moviePseudo } })));
+    assert.strictEqual(out.data.moviePseudo?.stream?.[0]?.src, hls.src, 'the TV reads only moviePseudo.stream');
+  }
+}
 
 const o = 'http://192.168.0.10:8090';
 assert.strictEqual(rewriteText('"https://www.filimo.com/api/x"', o), `"${o}/__w/api/x"`);
@@ -42,40 +65,68 @@ assert.strictEqual(unrewrite(`/sso?return=${encodeURIComponent(o + '/fa/signin')
   const eo = o.replace(/\//g, '\\/');
   assert.strictEqual(SITES.filimo.port, 8090);
   assert.strictEqual(SITES.sheyda.port, 8091);
-  assert.strictEqual(SITES.sheyda.home, 'tv.sheyda.tv');
+  assert.strictEqual(SITES.sheyda.home, 'tv.sheyda.ir');
   for (const sub of ['api', 'mikasa', 'accounts', 'playpal', 'gaze', 'analytics', 'support']) {
-    assert.strictEqual(routeFor(SITES.sheyda, `/__s/${sub}/query`).host, `${sub}.sheyda.tv`, `route ${sub}`);
+    assert.strictEqual(routeFor(SITES.sheyda, `/__s/${sub}/query`).host, `${sub}.sheyda.ir`, `route ${sub}`);
+    for (const domain of ['sheyda.tv', 'sheyda.ir']) {
+      assert.strictEqual(sheydaRewrite(`https://${sub}.${domain}/query`, o), `${o}/__s/${sub}/query`);
+    }
+    assert.strictEqual(sheydaUnrewrite(`${o}/__s/${sub}/query`, o), `https://${sub}.sheyda.ir/query`);
   }
-  assert.strictEqual(routeFor(SITES.sheyda, '/watch-list').host, 'tv.sheyda.tv');
-  assert.strictEqual(routeFor(SITES.sheyda, '/__s/evil/x').host, 'tv.sheyda.tv', 'unknown subdomain is not proxied');
+  assert.strictEqual(routeFor(SITES.sheyda, '/watch-list').host, 'tv.sheyda.ir');
+  assert.strictEqual(routeFor(SITES.sheyda, '/__s/other/x').host, 'tv.sheyda.ir', 'unknown subdomain is not proxied');
+  assert.strictEqual(routeFor(SITES.sheyda, '/__s/api?lang=fa').host, 'api.sheyda.ir');
+  assert.strictEqual(routeFor(SITES.filimo, '/__a?lang=fa').host, 'api.filimo.com');
   assert.strictEqual(routeFor(SITES.filimo, '/__a/x').host, 'api.filimo.com');
   assert.strictEqual(routeFor(SITES.filimo, '/__a/x').iran, true);
   assert.ok(SITES.sheyda.routes.every((r) => r.iran === false), 'Sheyda never uses the Iran exit');
   assert.strictEqual(sheydaRewrite('"https://api.sheyda.tv/query"', o), `"${o}/__s/api/query"`);
   assert.strictEqual(sheydaRewrite('"https:\\/\\/mikasa.sheyda.tv\\/graphql"', o), `"${eo}\\/__s\\/mikasa\\/graphql"`);
-  for (const keep of ['https://www.sheyda.tv/download', 'https://static-s.sheyda.tv/site-assets/logo.svg', 'https://sheyda.tv/atv']) {
+  for (const keep of ['https://www.sheyda.tv/download', 'https://static-s.sheyda.tv/site-assets/logo.svg', 'https://sheyda.tv/atv',
+    'https://www.sheyda.ir/download', 'https://static-s.sheyda.ir/site-assets/logo.svg', 'https://sheyda.ir/atv']) {
     assert.strictEqual(sheydaRewrite(keep, o), keep, `${keep} stays`);
   }
+  assert.strictEqual(sheydaRewrite('https://tv.sheyda.ir/', o), o + '/', 'the new TV URL stays on the gateway');
+  assert.strictEqual(sheydaRewrite('"https:\\/\\/api.sheyda.ir\\/query"', o), `"${eo}\\/__s\\/api\\/query"`);
+  const media = 'https://playpal.sheyda.ir/composite/123';
+  assert.strictEqual(SITES.sheyda.rewrite(media, o, { prefix: '/__s/api' }), media, 'API media URLs stay direct');
   assert.strictEqual(sheydaRewrite('"https://tv.sheyda.tv/x"', o), `"${o}/x"`);
   assert.strictEqual(sheydaRewrite('"https:\\/\\/tv.sheyda.tv\\/x"', o), `"${eo}\\/x"`);
-  assert.strictEqual(sheydaUnrewrite('/x?r=' + encodeURIComponent(o + '/a'), o), '/x?r=' + encodeURIComponent('https://tv.sheyda.tv/a'));
-  assert.strictEqual(sheydaUnrewrite(o + '/__s/api/x', o), 'https://api.sheyda.tv/x');
+  assert.strictEqual(sheydaUnrewrite('/x?r=' + encodeURIComponent(o + '/a'), o), '/x?r=' + encodeURIComponent('https://tv.sheyda.ir/a'));
+  assert.strictEqual(sheydaUnrewrite(o + '/__s/api/x', o), 'https://api.sheyda.ir/x');
 }
 // Shim and injection into HTML
 {
   const o = 'http://192.168.0.10:8091';
-  const run = (shim) => {
-    const ctx = { opened: [], fetched: [], location: { origin: o } };
+  const run = (shim, path = '/') => {
+    const ctx = { opened: [], fetched: [], location: new URL(path, o), URL };
+    ctx.history = { replaceState(_, __, url) { ctx.location = new URL(url, o); } };
     function XHR() {}
     XHR.prototype.open = function (m, u) { ctx.opened.push(u); };
     ctx.XMLHttpRequest = XHR;
-    ctx.fetch = function (u) { ctx.fetched.push(typeof u === 'string' ? u : u.url); };
+    ctx.fetch = function (u, options) {
+      ctx.fetched.push(typeof u === 'string' ? u : u.url);
+      ctx.options = options;
+      return Promise.resolve();
+    };
     ctx.Request = class { constructor(u) { this.url = u; } };
     ctx.window = ctx;
     assert.ok(shim.startsWith('<script>') && shim.endsWith('</script>'), 'shim is one script tag');
     vm.runInNewContext(shim.slice('<script>'.length, -'</script>'.length), ctx);
     return ctx;
   };
+  // A TV that cached the old 301 for / still follows it without contacting the new gateway.
+  const launcher = require('fs').readFileSync(require.resolve('../apps/sheyda/index.html'), 'utf8');
+  const path = launcher.match(/path: '([^']+)'/)[1];
+  assert.notStrictEqual(path, '/', 'Sheyda must bypass cached home redirects');
+  const landing = run(SITES.sheyda.shim, path + '#home');
+  assert.strictEqual(landing.location.href, o + '/#home', 'the router and Back see the normal home URL');
+  assert.deepStrictEqual(landing.fetched, ['/'], 'replace the cached 301 for later full navigations home');
+  assert.strictEqual(landing.options.cache, 'reload');
+  assert.strictEqual(landing.options.headers.Accept, 'text/html');
+  const signIn = run(SITES.sheyda.shim, '/?ru=abc');
+  assert.strictEqual(signIn.location.search, '?ru=abc', 'keep vendor query parameters');
+  assert.deepStrictEqual(signIn.fetched, [], 'sign-in does not refresh Home');
   const sh = run(SITES.sheyda.shim);
   new sh.XMLHttpRequest().open('POST', 'https://api.sheyda.tv/query');
   new sh.XMLHttpRequest().open('GET', 'https://cdn.example/v.m3u8');
@@ -83,10 +134,16 @@ assert.strictEqual(unrewrite(`/sso?return=${encodeURIComponent(o + '/fa/signin')
   sh.window.fetch(new sh.Request('https://playpal.sheyda.tv/x'));
   assert.deepStrictEqual(sh.opened, [`${o}/__s/api/query`, 'https://cdn.example/v.m3u8']);
   assert.deepStrictEqual(sh.fetched, [`${o}/__s/mikasa/graphql`, `${o}/__s/playpal/x`]);
+  new sh.XMLHttpRequest().open('POST', new URL('https://accounts.sheyda.ir/query'));
+  sh.window.fetch(new URL('https://mikasa.sheyda.ir/graphql'));
+  assert.strictEqual(sh.opened.at(-1), o + '/__s/accounts/query');
+  assert.strictEqual(sh.fetched.at(-1), o + '/__s/mikasa/graphql');
   const fi = run(SITES.filimo.shim);
   new fi.XMLHttpRequest().open('GET', 'https://api.filimo.com/x');
   new fi.XMLHttpRequest().open('GET', 'https://www.filimo.com/y');
   assert.deepStrictEqual(fi.opened, [`${o}/__a/x`, `${o}/__w/y`]);
+  fi.window.fetch(new URL('https://api.filimo.com/x'));
+  assert.strictEqual(fi.fetched.at(-1), o + '/__a/x');
   const ex = shimFor([], 'window.extraRan = 1;');
   assert.strictEqual(run(ex).extraRan, 1, 'extra code runs inside the shim');
 
@@ -106,9 +163,10 @@ const call = (site, url, ip = '127.0.0.1', method = 'GET', body = '') => {
   req.pipe = () => {};
   req.on = (ev, fn) => { if (ev === 'data' && body) fn(Buffer.from(body)); if (ev === 'end') fn(); return req; };
   const res = {
-    writeHead(s, h) { out.status = s; out.headers = h || {}; },
+    writeHead(s, h) { this.headersSent = true; out.status = s; out.headers = h || {}; },
     setHeader(k, v) { out.headers[k] = v; },
-    end(b) { out.body = b === undefined ? '' : String(b); },
+    end(b) { this.writableEnded = true; out.body = b === undefined ? '' : String(b); },
+    destroy() { this.destroyed = out.destroyed = true; },
   };
   handler(site)(req, res);
   return out;
@@ -122,6 +180,42 @@ const call = (site, url, ip = '127.0.0.1', method = 'GET', body = '') => {
   assert.match(t.headers['content-type'], /javascript/);
   assert.strictEqual(call(SITES.filimo, '/__health').body, 'ok');
   assert.strictEqual(call(SITES.sheyda, '/__health', '8.8.8.8').status, 403, 'outside the LAN is refused');
+}
+// An interrupted response emits an error on the incoming stream, after request setup succeeded.
+{
+  const https = require('https');
+  const { EventEmitter } = require('events');
+  const original = https.request;
+  let upstream, opts;
+  try {
+    https.request = (options, onResponse) => {
+      opts = options;
+      const request = new EventEmitter();
+      request.setTimeout = () => {};
+      upstream = new EventEmitter();
+      upstream.headers = { 'content-type': options.path === '/media' ? 'application/octet-stream' : 'text/html' };
+      upstream.statusCode = 200;
+      upstream.pipe = () => {};
+      onResponse(upstream);
+      return request;
+    };
+    for (const site of Object.values(SITES)) {
+      const page = call(site, '/');
+      assert.strictEqual(opts.host, site.home);
+      upstream.emit('data', Buffer.from('<head>'));
+      upstream.emit('error', new Error('reset'));
+      assert.strictEqual(page.status, 502, 'interrupted HTML must not hang or serve a partial app');
+      const media = call(site, '/media');
+      upstream.emit('error', new Error('reset'));
+      assert.strictEqual(media.destroyed, true, 'close a partial response after headers have gone out');
+    }
+    call(SITES.sheyda, '/__s/api?lang=fa');
+    assert.strictEqual(opts.host, 'api.sheyda.ir');
+    assert.strictEqual(opts.path, '/?lang=fa');
+    assert.strictEqual(opts.headers.referer, 'https://tv.sheyda.ir/');
+  } finally {
+    https.request = original;
+  }
 }
 // App launcher: start or exit, from how the page was reached
 {

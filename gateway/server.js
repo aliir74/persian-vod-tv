@@ -9,8 +9,8 @@
 //
 // Sheyda (SHEYDA_PORT, 8091): everything direct. Its API hosts accept browser calls only from their
 // own origin, so the page reaches them through this gateway.
-//   /                  -> https://tv.sheyda.tv
-//   /__s/<sub>/<path>  -> https://<sub>.sheyda.tv  (sub: api, mikasa, accounts, playpal, gaze, analytics, support)
+//   /                  -> https://tv.sheyda.ir
+//   /__s/<sub>/<path>  -> https://<sub>.sheyda.ir  (sub: api, mikasa, accounts, playpal, gaze, analytics, support)
 //
 // Video segments are never touched: the TV fetches them straight from each vendor's CDN.
 //
@@ -39,17 +39,18 @@ const ROUTES = [
   { prefix: '', host: 'tv.filimo.com', iran: false },
 ];
 
-// Sheyda's API hosts accept browser calls only from https://tv.sheyda.tv, so the page calls them
-// on its own gateway origin under /__s/<sub>. Nothing of Sheyda goes through the Iranian exit.
+// tv.sheyda.tv redirects to tv.sheyda.ir. Go there directly so the browser never leaves the
+// gateway (and its stored login and remote script). Older bundles still name the .tv hosts.
 const SHEYDA_SUBS = ['api', 'mikasa', 'accounts', 'playpal', 'gaze', 'analytics', 'support'];
-const SHEYDA_ROUTES = [
-  ...SHEYDA_SUBS.map((sub) => ({ prefix: `/__s/${sub}`, host: `${sub}.sheyda.tv`, iran: false })),
-  { prefix: '', host: 'tv.sheyda.tv', iran: false },
-];
+const SHEYDA_ROUTES = [...SHEYDA_SUBS, 'tv'].map((sub) => ({
+  prefix: sub === 'tv' ? '' : `/__s/${sub}`, host: `${sub}.sheyda.ir`, iran: false,
+  pattern: `${sub}\\.sheyda\\.(?:ir|tv)(?![\\w.-])`,
+}));
 
 function routeFor(site, url) {
   const routes = site.routes;
-  return routes.find((r) => r.prefix && (url === r.prefix || url.startsWith(r.prefix + '/'))) || routes[routes.length - 1];
+  const path = url.split('?', 1)[0];
+  return routes.find((r) => r.prefix && (path === r.prefix || path.startsWith(r.prefix + '/'))) || routes[routes.length - 1];
 }
 
 // Runs in the page before the site's code: any request it builds for a proxied host goes to this
@@ -59,9 +60,9 @@ function shimFor(pairs, extra) {
   const m = pairs.map(([src, prefix]) => `[new RegExp(${JSON.stringify(src)},'i'),${JSON.stringify(prefix)}]`).join(',');
   return `<script>(function(){
 var M=[${m}];
-function fix(u){if(typeof u!=='string')return u;for(var i=0;i<M.length;i++){if(M[i][0].test(u))return u.replace(M[i][0],location.origin+M[i][1]);}return u;}
+function fix(u){if(typeof URL!=='undefined'&&u instanceof URL)u=u.href;if(typeof u!=='string')return u;for(var i=0;i<M.length;i++){if(M[i][0].test(u))return u.replace(M[i][0],location.origin+M[i][1]);}return u;}
 var o=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){arguments[1]=fix(u);return o.apply(this,arguments);};
-if(window.fetch){var f=window.fetch;window.fetch=function(u,i){if(typeof u==='string')u=fix(u);else if(u&&u.url&&fix(u.url)!==u.url)u=new Request(fix(u.url),u);return f.call(this,u,i);};}
+if(window.fetch){var f=window.fetch;window.fetch=function(u,i){if(u&&u.url){var url=fix(u.url);if(url!==u.url)u=new Request(url,u);}else u=fix(u);return f.call(this,u,i);};}
 ${extra || ''}})();</script>`;
 }
 
@@ -84,8 +85,8 @@ function rewriteText(body, origin) {
   return body
     .replace(/https?:\/\/(www\.)?filimo\.com(?!\/(?:activate|app)\b)(?=[\/"'?#\s]|$)/gi, `${origin}/__w`)
     .replace(/https?:\\\/\\\/(www\.)?filimo\.com(?!\\\/(?:activate|app)\b)(?=\\\/|["'?#])/gi, `${origin.replace(/\//g, '\\/')}\\/__w`)
-    .replace(/https?:\/\/api\.filimo\.com/gi, `${origin}/__a`)
-    .replace(/https?:\\\/\\\/api\.filimo\.com/gi, `${origin.replace(/\//g, '\\/')}\\/__a`);
+    .replace(/https?:\/\/api\.filimo\.com(?![\w.-])/gi, `${origin}/__a`)
+    .replace(/https?:\\\/\\\/api\.filimo\.com(?![\w.-])/gi, `${origin.replace(/\//g, '\\/')}\\/__a`);
 }
 
 // Filimo's master playlist lists 360p first, and the TV's native HLS player stayed at 360p even
@@ -100,6 +101,9 @@ function reorderMaster(body) {
   const blocks = [];
   let pending = [];
   for (const line of lines) {
+    // Shared renditions, session keys and other playlist tags apply to every stream. They
+    // can appear between two variants, including immediately before one we filter out.
+    if (/^#EXT-X-(?!STREAM-INF:)/.test(line)) { head.push(line); continue; }
     if (/^#EXT-X-STREAM-INF/.test(line)) { pending.push(line); continue; }
     if (pending.some((l) => /^#EXT-X-STREAM-INF/.test(l)) && line && !line.startsWith('#')) {
       pending.push(line); blocks.push(pending); pending = []; continue;
@@ -115,10 +119,6 @@ function reorderMaster(body) {
   return [...head, ...keep.flat(), ...pending].join('\n') + '\n';
 }
 
-// The watch reply offers HLS plus progressive MP4s (movie_src, moviePseudo.stream). The MP4 links
-// answer only Iranian IPs (400 from Canada), while HLS segments load from anywhere. The TV site's
-// player (chunk 6, video.js) plays only moviePseudo.stream: the 720p entry, else 480p, else the
-// first. So keep only HLS in movie_src and put the HLS master there as the "720p" entry.
 // Filimo's series page lists episodes newest first; on its right-to-left row that puts the last
 // episode where a viewer starts. Reverse a newest-first list so the row starts at episode 1.
 // Anything else (no list, already in order, not JSON) goes back unchanged.
@@ -139,20 +139,27 @@ function episodesFirstToLast(body) {
   return JSON.stringify(j);
 }
 
+// Filimo's TV player only reads moviePseudo.stream, preferring the 720p label. Its MP4
+// links fail outside Iran, so supply the HLS master whenever the watch reply includes one.
 function preferHls(body) {
   let j;
   try { j = JSON.parse(body); } catch { return body; }
   // The TV app gets a flat reply (fields under data); other callers get JSON:API (data.attributes).
   const a = j && j.data && (j.data.attributes || j.data);
-  if (!a) return body;
-  const isHls = (s) => /mpegurl/i.test(s.type || '') || /\.m3u8/i.test(s.src || '');
-  if (Array.isArray(a.movie_src)) {
-    a.movie_src = a.movie_src.map((g) => (Array.isArray(g) && g.some(isHls) ? g.filter(isHls).map((s) => ({ ...s, default: true })) : g));
-  }
-  const hls = Array.isArray(a.movie_src) && a.movie_src.flat().find(isHls);
-  if (hls && a.moviePseudo && Array.isArray(a.moviePseudo.stream)) {
-    a.moviePseudo.stream = [{ src: hls.src, type: 'application/x-mpegURL', label: '720p', default: true }];
-  }
+  if (!a || !Array.isArray(a.movie_src)) return body;
+  const isHls = (s) => s && typeof s.src === 'string' && s.src.trim() &&
+    ((typeof s.type === 'string' && /mpegurl/i.test(s.type)) || /\.m3u8/i.test(s.src));
+  const hls = a.movie_src.flat().find(isHls);
+  if (!hls) return body;
+  // The TV API returns both flat sources and groups, sometimes with empty entries.
+  const preferred = (s) => ({ ...s, default: true });
+  a.movie_src = a.movie_src.flatMap((group) => {
+    if (!Array.isArray(group)) return isHls(group) ? [preferred(group)] : [];
+    const sources = group.filter(isHls).map(preferred);
+    return sources.length ? [sources] : [];
+  });
+  if (!a.moviePseudo || typeof a.moviePseudo !== 'object' || Array.isArray(a.moviePseudo)) a.moviePseudo = {};
+  a.moviePseudo.stream = [{ src: hls.src, type: 'application/x-mpegURL', label: '720p', default: true }];
   return JSON.stringify(j);
 }
 
@@ -165,22 +172,22 @@ function unrewrite(s, origin) {
 }
 
 // Rewrites Sheyda's API hosts and its own absolute address in the site's HTML and JS, plain and
-// JSON-escaped. www.sheyda.tv (phone links), static-s.sheyda.tv (images) and sheyda.tv stay.
-const SHEYDA_HOSTS = [...SHEYDA_SUBS.map((sub) => [sub, `/__s/${sub}`]), ['tv', '']];
+// JSON-escaped. Phone links, images and CDN hosts stay direct.
 function sheydaRewrite(body, origin) {
   const esc = origin.replace(/\//g, '\\/');
-  for (const [sub, prefix] of SHEYDA_HOSTS) {
+  for (const { pattern, prefix } of SHEYDA_ROUTES) {
     body = body
-      .replace(new RegExp(`https?://${sub}\\.sheyda\\.tv(?![\\w.-])`, 'gi'), origin + prefix)
-      .replace(new RegExp(`https?:\\\\/\\\\/${sub}\\.sheyda\\.tv(?![\\w.-])`, 'gi'), esc + prefix.replace(/\//g, '\\/'));
+      .replace(new RegExp(`https?://${pattern}`, 'gi'), origin + prefix)
+      .replace(new RegExp(`https?:\\\\/\\\\/${pattern}`, 'gi'), esc + prefix.replace(/\//g, '\\/'));
   }
   return body;
 }
 
-// The /__s/<sub> pairs go first, or the bare origin would turn them into tv.sheyda.tv/__s/...
+// The /__s/<sub> pairs go first, ahead of the bare TV origin.
 function sheydaUnrewrite(s, origin) {
-  const pairs = [...SHEYDA_SUBS.map((sub) => [`${origin}/__s/${sub}`, `https://${sub}.sheyda.tv`]), [origin, 'https://tv.sheyda.tv']];
-  for (const [from, to] of pairs) {
+  for (const { prefix, host } of SHEYDA_ROUTES) {
+    const from = origin + prefix;
+    const to = 'https://' + host;
     s = s.split(from).join(to).split(encodeURIComponent(from)).join(encodeURIComponent(to));
   }
   return s;
@@ -193,14 +200,20 @@ const SITES = {
     unrewrite: (s, origin) => unrewrite(s, origin),
   },
   sheyda: {
-    name: 'sheyda', port: SHEYDA_PORT, home: 'tv.sheyda.tv', routes: SHEYDA_ROUTES, media: false,
+    name: 'sheyda', port: SHEYDA_PORT, home: SHEYDA_ROUTES.at(-1).host, routes: SHEYDA_ROUTES, media: false,
     // API replies carry the video links, which must stay direct, so only the site's own files change.
     rewrite: (body, origin, route) => (route.prefix === '' ? sheydaRewrite(body, origin) : body),
     unrewrite: (s, origin) => sheydaUnrewrite(s, origin),
   },
 };
-SITES.filimo.shim = shimFor([['^https?:\\/\\/(www\\.)?filimo\\.com', '/__w'], ['^https?:\\/\\/api\\.filimo\\.com', '/__a']]);
-SITES.sheyda.shim = shimFor(SHEYDA_SUBS.map((sub) => [`^https?:\\/\\/${sub}\\.sheyda\\.tv`, `/__s/${sub}`]));
+SITES.filimo.shim = shimFor([['^https?://(www\\.)?filimo\\.com(?![\\w.-])', '/__w'], ['^https?://api\\.filimo\\.com(?![\\w.-])', '/__a']]);
+// The launcher avoids a cached 301 for /. Restore the home URL before the router runs.
+// replaceState only fixes history. Refresh the cache too, for full navigations back to /.
+SITES.sheyda.shim = shimFor(SHEYDA_ROUTES.map(({ pattern, prefix }) => [`^https?://${pattern}`, prefix]),
+  `if(location.pathname==='/'&&location.search==='?tvlaunch=ir'){
+  history.replaceState(history.state,'','/'+location.hash);
+  if(window.fetch)fetch('/',{cache:'reload',redirect:'error',headers:{Accept:'text/html'}}).catch(function(){});
+}`);
 
 // The shim and the shared remote-fix script go right after <head>, ahead of every site script.
 function injectHtml(html, site) {
@@ -300,7 +313,8 @@ function handler(site) {
     const origin = `http://${req.headers.host}`;
     // The vendors check return/redirect URLs (SSO sign-in) against their own hosts, so outgoing URLs
     // that name the gateway get the real addresses back, plain and URL-encoded.
-    const path = site.unrewrite(req.url.slice(route.prefix.length) || '/', origin);
+    const suffix = req.url.slice(route.prefix.length);
+    const path = site.unrewrite(suffix.startsWith('/') ? suffix : '/' + suffix, origin);
 
     const headers = { ...req.headers, host: route.host, 'accept-encoding': 'gzip, deflate, br' };
     headers.origin && (headers.origin = 'https://' + site.home);
@@ -308,11 +322,19 @@ function handler(site) {
     delete headers.connection;
     noHtmlValidators(headers);
 
+    const upstreamFailed = (err) => {
+      if (res.writableEnded || res.destroyed) return;
+      if (res.headersSent) return res.destroy(); // partial media cannot be replaced with a 502
+      res.writeHead(502);
+      res.end('gateway: ' + err.message);
+    };
     const send = (err, socket) => {
-      if (err) { console.error(new Date().toISOString(), route.host, path, err.message); res.writeHead(502); return res.end('gateway: ' + err.message); }
+      if (err) { console.error(new Date().toISOString(), route.host, path, err.message); return upstreamFailed(err); }
       const opts = { host: route.host, path, method: req.method, headers, servername: route.host };
       if (socket) opts.createConnection = () => socket; else opts.agent = https.globalAgent;
       const up = https.request(opts, (ur) => {
+        // A reset after headers arrives on the response, even for buffered HTML and JSON.
+        ur.on('error', upstreamFailed);
         const h = { ...ur.headers };
         delete h['strict-transport-security'];
         delete h['content-security-policy'];
@@ -355,7 +377,7 @@ function handler(site) {
         });
       });
       up.setTimeout(30000, () => up.destroy(new Error('upstream timeout')));
-      up.on('error', (e) => { if (!res.headersSent) { res.writeHead(502); res.end('gateway: ' + e.message); } });
+      up.on('error', upstreamFailed);
       req.pipe(up);
     };
 

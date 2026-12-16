@@ -18,6 +18,7 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 const { spawn } = require('child_process');
+const { appPage } = require('./tv-cdp');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -202,7 +203,8 @@ async function main() {
   } else {
     console.log(`Chrome is already open on port ${opts.port}: reloading the app in it.`);
   }
-  const page = (await getJson(debug + '/json')).find((p) => p.type === 'page');
+  const pages = await getJson(debug + '/json');
+  const page = appPage(pages) || pages.find((p) => p.type === 'page' && p.url === 'chrome://newtab/');
   if (!page) throw new Error('no Chrome page on port ' + opts.port);
 
   const c = cdp(page.webSocketDebuggerUrl);
@@ -254,6 +256,7 @@ async function main() {
   const patterns = [{ urlPattern: '*/__health' }];
   if (!opts.gatewayTvfix) patterns.push({ urlPattern: '*/__tvfix.js' });
   await send('Fetch.enable', { patterns });
+  let launching = true;
   on('Fetch.requestPaused', async ({ requestId, request }) => {
     const url = new URL(request.url);
     const fulfill = (status, type, body) => send('Fetch.fulfillRequest', {
@@ -265,6 +268,12 @@ async function main() {
       if (url.pathname === '/__tvfix.js') {
         await fulfill(200, 'application/javascript; charset=utf-8', fs.readFileSync(path.join(ROOT, 'gateway', 'tvfix.js'), 'utf8'));
       } else if (url.pathname === '/__health') {
+        // The launcher is committed and still waiting for this response. Reset here so
+        // a fast gateway cannot become the first history entry and lose Back-to-exit.
+        if (launching) {
+          launching = false;
+          await send('Page.resetNavigationHistory').catch(() => {});
+        }
         const r = await fetch(request.url, { signal: AbortSignal.timeout(5000) }).catch(() => null);
         await fulfill(r ? r.status : 502, 'text/plain', r ? await r.text() : 'gateway down');
       } else {
@@ -276,9 +285,6 @@ async function main() {
   const server = await serveLauncher(app, gateway);
   const launcher = `http://127.0.0.1:${server.address().port}/index.html`;
   await send('Page.navigate', { url: launcher });
-  // On the TV the launcher is the first history entry; drop the about:blank before it.
-  await sleep(300);
-  await send('Page.resetNavigationHistory').catch(() => {});
 
   console.log(`${app} via ${gateway}${opts.gatewayTvfix ? '' : ' (tvfix from this checkout)'}`);
   console.log('keys: Esc/Backspace Back · Space Play/Pause · [ Play · ] Pause · s Stop · , Rewind · . Fast forward');
