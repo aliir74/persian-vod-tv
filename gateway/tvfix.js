@@ -126,6 +126,8 @@
   var NOT_TARGET = /(^|\s)(vjs-time-control|vjs-progress-control|vjs-control-text)(\s|$)/;
   function isTarget(el) {
     if (NOT_TARGET.test(String(el.className || ''))) return false;
+    // Cursor styles are inherited. A button's icon and label are not extra controls.
+    if (el.parentElement && el.parentElement.closest && el.parentElement.closest('button,a[href],[role=button]')) return false;
     return !(el.closest && el.closest('.vjs-progress-control'));
   }
 
@@ -225,9 +227,16 @@
     }
     return n || 1;
   }
-  // Filimo's row offset for tile i (its left/right code keeps one tile before the focused one).
-  function rowOffset(i, stride) {
-    return i > 1 ? '-' + Math.round((i - 1) * stride) + 'px' : '0px';
+  // Align the last full set of tiles to the right. A partial tile on the right would put
+  // the last episode underneath Filimo's on-screen remote on the left.
+  function rowLimit(stride, count, width) {
+    if (!(width > 0 && stride > 0 && count > 0)) return Infinity;
+    var slots = Math.max(1, Math.floor(width / stride));
+    return Math.round(Math.max(0, count - slots) * stride);
+  }
+  function rowOffset(i, stride, count, width) {
+    var shift = Math.round(Math.max(0, (i - 1) * stride));
+    return -Math.min(shift, rowLimit(stride, count, width)) + 'px';
   }
 
   // Filimo watch progress. The player (chunk 6) posts its position to watch_action.visit_url only
@@ -289,7 +298,7 @@
       seen[cur] = true;
       cur = finished[cur].next;
     }
-    return cur === uid ? null : cur;
+    return cur === uid || seen[cur] ? null : cur;
   }
   // Keeps the newest max entries.
   function pruneFinished(finished, max) {
@@ -370,7 +379,7 @@
     }
   };
   var MEDIA_NAMES = ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaRewind', 'MediaFastForward'];
-  var VERSION = '0.2.0';
+  var VERSION = '0.2.1';
   var DEFER_MS = 80;
   var SCRUB_CHAIN_MS = 600;
   var EXIT_STEP_MS = 500;
@@ -407,9 +416,11 @@
     var markTimer = null;
     var dbgOn = false;
     var dbgEarly = [];
-    var scrubbing = false;
+    var scrubVideo = null;
     var scrubStreak = 0;
     var lastScrub = 0;
+    var scrubDirection = 0;
+    var arrowSequence = 0;
 
     function rectOf(el) {
       return el.getBoundingClientRect();
@@ -419,13 +430,21 @@
       return !!el && doc.documentElement.contains(el);
     }
 
+    function displayed(el) {
+      // Sheyda fades the controls' container without removing its buttons from the layout.
+      for (var p = el; p; p = p.parentElement) {
+        var cs = win.getComputedStyle(p);
+        if (cs.opacity === '0' || cs.visibility === 'hidden' || cs.display === 'none') return false;
+      }
+      return true;
+    }
+
     function visible(el) {
       if (!el || !el.getBoundingClientRect) return false;
       var r = rectOf(el);
       if (!(r.width > 0 && r.height > 0)) return false;
       if (r.right <= 0 || r.bottom <= 0 || r.left >= win.innerWidth || r.top >= win.innerHeight) return false;
-      var cs = win.getComputedStyle(el);
-      return cs.visibility !== 'hidden' && cs.display !== 'none';
+      return displayed(el);
     }
 
     function findOverlay() {
@@ -443,15 +462,17 @@
     }
 
     // The playing video: a connected <video> that covers at least half the viewport.
-    function findVideo() {
+    function findVideo(standby) {
       var vids = toArray(doc.querySelectorAll('video'));
+      // Tizen can remove layout before visibilitychange. Never guess between two videos.
+      if (standby && vids.length === 1) return vids[0];
       var half = win.innerWidth * win.innerHeight / 2;
       for (var i = 0; i < vids.length; i++) {
         if (!connected(vids[i])) continue;
         var r = rectOf(vids[i]);
         var w = Math.min(r.right, win.innerWidth) - Math.max(r.left, 0);
         var h = Math.min(r.bottom, win.innerHeight) - Math.max(r.top, 0);
-        if (w > 0 && h > 0 && w * h >= half) return vids[i];
+        if (w > 0 && h > 0 && w * h >= half && displayed(vids[i])) return vids[i];
       }
       return null;
     }
@@ -477,15 +498,17 @@
       var marked = toArray(doc.querySelectorAll('[data-tvfix-scrub]'));
       marked.forEach(function (el) { el.removeAttribute('data-tvfix-scrub'); });
       if (doc.documentElement.classList) doc.documentElement.classList.remove('tvfix-scrubbing');
-      scrubbing = false;
+      scrubVideo = null;
       scrubStreak = 0;
     }
 
     function scrub(v, direction) {
       var now = Date.now();
-      scrubStreak = scrubbing && now - lastScrub < SCRUB_CHAIN_MS ? scrubStreak + 1 : 0;
+      scrubStreak = scrubVideo === v && scrubDirection === direction && now - lastScrub < SCRUB_CHAIN_MS ? scrubStreak + 1 : 0;
       lastScrub = now;
-      scrubbing = true;
+      scrubVideo = v;
+      scrubDirection = direction;
+      if (fixFocus) leaveFixFocus();
       if (doc.documentElement.classList) doc.documentElement.classList.add('tvfix-scrubbing');
       v.currentTime = seekTarget(v.currentTime, v.duration, direction * scrubStep(scrubStreak));
       // The player shows its bar on mouse movement and hides it again after a few seconds.
@@ -503,7 +526,7 @@
         overlayOpen: !!findOverlay(), hasVideo: !!v, paused: v ? !!v.paused : false, fixFocus: fixFocus,
         noFallback: adapter.fallback === false,
         scrub: !!adapter.scrub, seekable: !!v && isFinite(v.duration) && v.duration > 0,
-        scrubbing: scrubbing, controlsShown: adapter.scrub ? controlsShown(v) : true
+        scrubbing: !!scrubVideo && scrubVideo === v, controlsShown: adapter.scrub ? controlsShown(v) : true
       };
     }
 
@@ -570,8 +593,17 @@
       return viewportCentre();
     }
 
-    function pick(from, dir) {
-      var els = toArray(doc.querySelectorAll(adapter.focusable + ',[tabindex="0"]')).filter(function (el) {
+    function focusScope() {
+      var overlay = findOverlay();
+      // Sheyda's unlabelled quality and subtitle dialogs put the choices next to Close.
+      if (overlay) return overlay.tagName === 'BUTTON' ? overlay.parentElement : overlay;
+      var v = findVideo();
+      return v && v.parentElement;
+    }
+
+    function pick(from, dir, scope) {
+      if (!scope) return null;
+      var els = toArray(scope.querySelectorAll(adapter.focusable + ',[tabindex="0"]')).filter(function (el) {
         return !el.disabled && isTarget(el) && visible(el);
       });
       var i = nextFocus(from, els.map(rectOf), dir);
@@ -580,6 +612,9 @@
 
     // Arrow in site-focus mode: let the site act, then take over only if nothing changed.
     function deferArrow(dir) {
+      var scope = focusScope();
+      if (!scope) return;
+      var seq = arrowSequence;
       var before = doc.activeElement;
       var sx = win.scrollX;
       var sy = win.scrollY;
@@ -595,8 +630,8 @@
           activeChanged: doc.activeElement !== before,
           scrolled: scrolls !== scrollsBefore || win.scrollX !== sx || win.scrollY !== sy
         };
-        if (!shouldFallback(seen)) return;
-        var el = pick(startRect(), dir);
+        if (!shouldFallback(seen) || seq !== arrowSequence || scope !== focusScope()) return;
+        var el = pick(startRect(), dir, scope);
         if (el) setFocus(el);
       }, DEFER_MS);
     }
@@ -618,10 +653,15 @@
 
     function onKeyDown(e) {
       var code = e.keyCode;
+      arrowSequence += 1;
       // Counted on the page it was pressed on: Back from the player lands before the reset.
       if (win.location.pathname === visitPath) keysThisVisit += 1;
-      if (code === KEYS.Back && fixFocus) leaveFixFocus();
-      if (scrubbing && (code === KEYS.Back || !findVideo())) endScrub();
+      if (fixFocus) {
+        var scope = focusScope();
+        if (code === KEYS.Back || !scope || !scope.contains(focused) || !visible(focused) || focused.disabled) leaveFixFocus();
+      }
+      if (scrubVideo && (code === KEYS.Back || code === KEYS.MediaStop || scrubVideo !== findVideo() ||
+          !isFinite(scrubVideo.duration) || !(scrubVideo.duration > 0) || findOverlay())) endScrub();
       // Leaving the player removes the video without a pause event: save the position first.
       if (adapter.progress && (code === KEYS.Back || code === KEYS.MediaStop)) {
         var pv = findVideo();
@@ -656,7 +696,7 @@
       if (action.do === 'defer') return deferArrow(action.dir);
       if (action.do === 'move') {
         var from = connected(focused) ? rectOf(focused) : startRect();
-        var el = pick(from, action.dir);
+        var el = pick(from, action.dir, scope);
         // Nothing further that way: hand focus back to the site and let it have this key.
         if (!el) return leaveFixFocus();
         e.preventDefault();
@@ -721,6 +761,25 @@
     function tileRow(el) {
       return el.closest('.selectableRow');
     }
+    // Filimo writes a new inline margin on Left/Right. Only clamp overscroll, leaving the
+    // site's own focus, transitions and middle-of-row scrolling alone.
+    var watchedRow = null;
+    var scrollObserver = null;
+    function watchRow(row) {
+      if (row === watchedRow) return;
+      if (scrollObserver) scrollObserver.disconnect();
+      watchedRow = row;
+      if (!row) return;
+      scrollObserver = new win.MutationObserver(function () {
+        if (!row.parentElement || !(parseFloat(row.style.marginRight) < 0)) return;
+        var items = row.querySelectorAll('.videoItem');
+        if (items.length < 2) return;
+        var stride = Math.abs(rectOf(items[0]).left - rectOf(items[1]).left);
+        var limit = rowLimit(stride, items.length, row.parentElement.clientWidth);
+        if (parseFloat(row.style.marginRight) < -limit) row.style.marginRight = -limit + 'px';
+      });
+      scrollObserver.observe(row, { attributes: true, attributeFilter: ['style'] });
+    }
     function notePath(path) {
       try {
         arrivedFrom = win.sessionStorage.getItem(LAST_PATH_KEY);
@@ -746,18 +805,32 @@
       var title = doc.querySelector(adapter.episodes.title);
       var i = pageEpisode(page && page.uid, tiles.map(tileUid), title && title.textContent,
         tiles.map(function (t) { var h = t.querySelector('.faTitle'); return h ? h.textContent : t.textContent; }));
-      // The viewer already pressed a key here, or no tile for this episode.
-      if (!cur || keysThisVisit > 0 || i < 0 || tiles.indexOf(cur) >= 0) return;
-      moveActive(cur, tiles[i], tileRow, tiles);
-      var stride = tiles.length > 1 ? Math.abs(tiles[0].getBoundingClientRect().left - tiles[1].getBoundingClientRect().left) : 0;
-      tileRow(tiles[i]).style.marginRight = rowOffset(i, stride); // Filimo's row scroll (right-to-left)
+      if (!cur || keysThisVisit > 0 || i < 0) return;
+      // A series link can name the show while its title and Play button name an episode.
+      // Wait until the new page has settled before relying on the title.
+      if (page && tileUid(tiles[i]) !== page.uid && adapter.progress) {
+        var next = nextUnwatched(readFinished(), tileUid(tiles[i]));
+        if (next && next !== page.uid) return showEpisode(next);
+      }
+      if (tiles.indexOf(cur) >= 0) return;
+      var row = tileRow(tiles[i]);
+      if (!row || !row.parentElement) return;
+      var items = toArray(row.querySelectorAll('.videoItem'));
+      moveActive(cur, tiles[i], tileRow, items);
+      var stride = items.length > 1 ? Math.abs(rectOf(items[0]).left - rectOf(items[1]).left) : 0;
+      watchRow(row);
+      row.style.marginRight = rowOffset(items.indexOf(tiles[i]), stride, items.length, row.parentElement.clientWidth);
     }
     function checkRestore() {
       var path = win.location.pathname;
-      if (path !== visitPath) { visitPath = path; notePath(path); restoreState = 'idle'; retries = 0; keysThisVisit = 0; }
+      if (path !== visitPath) {
+        watchRow(null);
+        visitPath = path; notePath(path); restoreState = 'idle'; retries = 0; keysThisVisit = 0;
+      }
       if (restoreState !== 'idle' || !adapter.episodes.page.test(path)) return;
       var tiles = episodeTiles();
       if (tiles.length < 1) return; // page still loading; new elements call this again
+      watchRow(tileRow(tiles[0]));
       var played = keysThisVisit > 0 ? null : switchAfterPlayer(arrivedFrom, path, tiles.map(tileUid));
       // An episode that reached its credits on this TV: show the next one it leads to.
       if (!played && keysThisVisit === 0 && adapter.progress) {
@@ -786,6 +859,8 @@
     }
 
     function scheduleMark() {
+      if (scrubVideo && !connected(scrubVideo)) endScrub();
+      if (fixFocus && !connected(focused)) leaveFixFocus();
       if (adapter.fixInputs) adapter.fixInputs(doc); // at once, before the keyboard can open
       if (adapter.episodes) checkRestore();
       if (markTimer === null) markTimer = win.setTimeout(markFocusables, MARK_DEBOUNCE_MS);
@@ -872,7 +947,7 @@
     // Filimo progress saves (see watchInfo). tvfix sits after the gateway shim, so the URLs seen
     // here are the site's own; every post address is kept as a gateway path (/__w/..., /__a/...).
     var LOG_KEY = 'tvfix.progressLog'; // localStorage: survives a reload or an app restart
-    var progress = { info: null, statUrl: null, used: {}, credits: false, hiddenAt: 0, last: null, log: [] };
+    var progress = { info: null, watchUid: null, statUrl: null, used: {}, credits: false, hiddenAt: 0, last: null, log: [] };
     try { progress.log = JSON.parse(win.localStorage.getItem(LOG_KEY)) || []; } catch (e) { progress.log = []; }
     function gatewayPath(url) {
       var u = String(url || '');
@@ -903,9 +978,16 @@
     function writeFinished(map) {
       try { win.localStorage.setItem(FINISHED_KEY, JSON.stringify(pruneFinished(map, FINISHED_MAX))); } catch (e) { /* storage off */ }
     }
+    function onPlayer(uid) {
+      var route = filimoRoute(win.location.pathname);
+      return route && route.kind === 'w' && route.uid === uid;
+    }
+    function currentVideo(v, standby) {
+      return v && onPlayer(progress.watchUid) && v === findVideo(standby);
+    }
     function saveProgress(v, why, beacon) {
       var p = progress;
-      if (!p.info || !p.statUrl || !v || !(v.currentTime > 0)) return;
+      if (!p.info || !p.statUrl || !currentVideo(v, why === 'hidden' || why === 'pagehide') || !(v.currentTime > 0)) return;
       var t = Math.floor(v.currentTime);
       var now = Date.now();
       if (p.last && p.last.t === t && now - p.last.at < 3000) return; // pause and hide together
@@ -932,10 +1014,12 @@
       if (post && post.type === 'success' && post.formAction) progress.statUrl = gatewayPath(post.formAction) || progress.statUrl;
       noteProgress('reply ' + x.status + (post ? ' ' + post.type : ''));
     }
-    function onWatchReply(x) {
+    function onWatchReply(x, uid) {
       var info = watchInfo(replyJson(x));
       if (!info) return;
       progress.info = info;
+      progress.watchUid = uid;
+      progress.used = {};
       progress.statUrl = gatewayPath(info.statUrl);
       var map = readFinished();
       if (map[info.movieId]) { delete map[info.movieId]; writeFinished(map); }
@@ -950,11 +1034,13 @@
       var proto = XHR.prototype;
       var open = proto.open;
       var send = proto.send;
+      var latestWatch = null;
       proto.open = function (method, url) {
         var path = gatewayPath(url);
         // The player posts to the address it was given first; after a tvfix post the server
         // expects the newer one.
-        if (path && progress.used[path] && progress.statUrl && !progress.used[progress.statUrl]) {
+        if (String(method).toUpperCase() === 'POST' && onPlayer(progress.watchUid) &&
+            path && progress.used[path] && progress.statUrl && !progress.used[progress.statUrl]) {
           arguments[1] = win.location.origin + progress.statUrl;
           path = progress.statUrl;
         }
@@ -964,11 +1050,19 @@
       proto.send = function (body) {
         var req = this.__tvfixReq;
         var x = this;
-        if (req && req.method === 'POST' && isStatBody(body)) {
-          if (req.path) progress.used[req.path] = true;
-          x.addEventListener('load', function () { onStatReply(x); });
-        } else if (req && /partner\/TV\/watch\/uid\//.test(req.url)) {
-          x.addEventListener('load', function () { onWatchReply(x); });
+        var watch = req && /partner\/TV\/watch\/uid\/([^/?#]+)/i.exec(req.url);
+        if (req && req.method === 'POST' && isStatBody(body) && req.path && req.path === progress.statUrl) {
+          var info = progress.info;
+          progress.used[req.path] = true;
+          x.addEventListener('load', function () {
+            // An earlier episode can finish its post after the next player has started.
+            if (x.__tvfixReq === req && progress.info === info && progress.statUrl === req.path) onStatReply(x);
+          }, { once: true });
+        } else if (watch && onPlayer(watch[1])) {
+          latestWatch = req;
+          x.addEventListener('load', function () {
+            if (x.__tvfixReq === req && latestWatch === req && onPlayer(watch[1])) onWatchReply(x, watch[1]);
+          }, { once: true });
         }
         return send.call(this, body);
       };
@@ -976,13 +1070,13 @@
         var v = e.target;
         if (!progress.info || !v || v.tagName !== 'VIDEO') return;
         var now = inCredits(v.currentTime, v.duration, progress.info.castS);
-        if (now === progress.credits) return;
+        if (now === progress.credits || !currentVideo(v)) return;
         progress.credits = now;
-        if (!now) return;
-        saveProgress(v, 'credits', false);
+        if (now) saveProgress(v, 'credits', false);
         if (progress.info.nextUid) {
           var map = readFinished();
-          map[progress.info.movieId] = { next: progress.info.nextUid, at: Date.now() };
+          if (now) map[progress.info.movieId] = { next: progress.info.nextUid, at: Date.now() };
+          else delete map[progress.info.movieId];
           writeFinished(map);
         }
       }, true);
@@ -991,7 +1085,7 @@
         if (v && v.tagName === 'VIDEO' && !v.ended) saveProgress(v, 'pause', false);
       }, true);
       doc.addEventListener('visibilitychange', function () {
-        var v = findVideo() || doc.querySelector('video');
+        var v = findVideo(true);
         if (doc.hidden) {
           progress.hiddenAt = Date.now();
           saveProgress(v, 'hidden', false);
@@ -1005,7 +1099,7 @@
         if (v && away > HIDDEN_RELOAD_MS && /^\/[a-z]{2}\/w\//.test(win.location.pathname)) win.location.reload();
       }, false);
       win.addEventListener('pagehide', function () {
-        saveProgress(findVideo() || doc.querySelector('video'), 'pagehide', true);
+        saveProgress(findVideo(true), 'pagehide', true);
       }, false);
     }
     if (adapter.progress) installProgress();

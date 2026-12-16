@@ -10,6 +10,12 @@
 const fs = require('fs');
 const path = require('path');
 
+// Chrome's own pages can move ahead of the app in /json. Older TV inspectors omit type.
+function appPage(pages) {
+  const tabs = pages.filter((p) => p.type === 'page' || !p.type);
+  return tabs.find((p) => /^(?:https?:|file:)/i.test(p.url)) || tabs.find((p) => p.url === 'about:blank');
+}
+
 function conf(name) {
   if (process.env[name]) return process.env[name];
   try {
@@ -22,7 +28,7 @@ async function main() {
   const [cmd, arg] = process.argv.slice(2);
   const target = conf('TV_DEBUG') || `${conf('TV_IP')}:7011`;
   const pages = await (await fetch(`http://${target}/json`)).json();
-  const page = pages.find((p) => p.type === 'page') || pages[0];
+  const page = appPage(pages);
   if (!page) throw new Error('no page on ' + target);
   const ws = new WebSocket(page.webSocketDebuggerUrl);
   let id = 0;
@@ -71,4 +77,5 @@ async function main() {
   clearTimeout(timer);
   ws.close();
 }
-main().catch((e) => { console.error(e.message); process.exit(1); });
+module.exports = { appPage };
+if (require.main === module) main().catch((e) => { console.error(e.message); process.exit(1); });

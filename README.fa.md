@@ -16,7 +16,7 @@
 | اپ | سرویس | گیت‌وی لازم است؟ | وضعیت |
 |---|---|---|---|
 | `apps/filimo` | فیلیمو (tv.filimo.com) | بله: فهرست پخش فقط به IP ایران داده می‌شود | کار می‌کند، 720p |
-| `apps/sheyda` | شیدا (tv.sheyda.tv) | بله: API آن فقط درخواست‌های مرورگر از سایت خود شیدا را می‌پذیرد، و اصلاحات ریموت را گیت‌وی اضافه می‌کند | کار می‌کند، تا 1080p (آیکون چرخ‌دنده در پخش‌کننده) |
+| `apps/sheyda` | شیدا (tv.sheyda.ir) | بله: API آن فقط درخواست‌های مرورگر از سایت خود شیدا را می‌پذیرد، و اصلاحات ریموت را گیت‌وی اضافه می‌کند | کار می‌کند، تا 1080p (آیکون چرخ‌دنده در پخش‌کننده) |
 
 ## گیت‌وی
 
@@ -29,7 +29,7 @@ API فیلیمو فهرست پخش هر فیلم را فقط به IP ایران 
 ```
 TV app ──> gateway :8090 ──> tv.filimo.com                 (direct)
                        └──> www/api.filimo.com             (through IRAN_PROXY)
-TV app ──> gateway :8091 ──> tv.sheyda.tv and *.sheyda.tv API hosts (direct)
+TV app ──> gateway :8091 ──> tv.sheyda.ir and *.sheyda.ir API hosts (direct)
 TV video player ──────────> stream*.asset.filimo.com       (direct)
                      video ──> Sheyda CDN (direct)
 ```
@@ -58,7 +58,7 @@ node gateway/test.js                                        # tests
 3. فایل `config.example.sh` را به `config.local.sh` کپی کنید و پر کنید.
 4. دستور `scripts/tv.sh sheyda` یا `scripts/tv.sh filimo` را اجرا کنید. هر دو اپ به `GATEWAY` و گیت‌وی روشن نیاز دارند (شیدا از همان کامپیوتر روی پورت 8091 استفاده می‌کند؛ برای تغییر آن `GATEWAY_SHEYDA` را تنظیم کنید).
 
-ورود روی تلویزیون با کدی است که نشان می‌دهد: برای فیلیمو در filimo.com/activate و برای شیدا در sheyda.tv/atv.
+ورود روی تلویزیون با کدی است که نشان می‌دهد: برای فیلیمو در filimo.com/activate و برای شیدا در www.sheyda.ir/atv.
 اگر از نسخه‌ای ارتقا می‌دهید که شیدا را مستقیم باز می‌کرد، یک بار دیگر وارد شیدا شوید: اپ حالا آن را از گیت‌وی باز می‌کند و برای حافظهٔ تلویزیون سایت تازه‌ای است.
 
 ## آزمایش روی کامپیوتر

@@ -21,7 +21,7 @@ browser apps use) full screen and maps the remote's media keys.
 | App | Service | Needs the gateway? | Status |
 |---|---|---|---|
 | `apps/filimo` | Filimo (tv.filimo.com) | Yes: the playback playlist is served only to Iranian IPs | Works, 720p |
-| `apps/sheyda` | Sheyda (tv.sheyda.tv) | Yes: its API accepts browser calls only from its own origin, and the remote fixes are injected by the gateway | Works, up to 1080p (gear icon in the player) |
+| `apps/sheyda` | Sheyda (tv.sheyda.ir) | Yes: its API accepts browser calls only from its own origin, and the remote fixes are injected by the gateway | Works, up to 1080p (gear icon in the player) |
 | `apps/rwi-park` | none (developer helper) | No | Only for `scripts/tv-open.sh`: it holds the TV's inspector marking so the other apps never start with the "Fast RWI" box. Opened by hand, it closes. |
 
 ## The gateway
@@ -38,7 +38,7 @@ not go through it.
 ```
 TV app ──> gateway :8090 ──> tv.filimo.com                 (direct)
                        └──> www/api.filimo.com             (through IRAN_PROXY)
-TV app ──> gateway :8091 ──> tv.sheyda.tv and *.sheyda.tv API hosts (direct)
+TV app ──> gateway :8091 ──> tv.sheyda.ir and *.sheyda.ir API hosts (direct)
 TV video player ──────────> stream*.asset.filimo.com       (direct)
                      video ──> Sheyda CDN (direct)
 ```
@@ -71,7 +71,7 @@ node gateway/test.js                                        # tests
 4. `scripts/tv.sh sheyda` or `scripts/tv.sh filimo`. Both apps need `GATEWAY` set and the gateway
    running (Sheyda uses the same host on port 8091; set `GATEWAY_SHEYDA` to change it).
 
-Sign in on the TV with the code it shows: filimo.com/activate for Filimo, sheyda.tv/atv for Sheyda.
+Sign in on the TV with the code it shows: filimo.com/activate for Filimo, www.sheyda.ir/atv for Sheyda.
 After upgrading from a version that opened Sheyda directly, sign in to Sheyda once more: the app now
 opens it through the gateway, which is a new site for the TV's storage.
 

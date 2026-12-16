@@ -218,6 +218,9 @@ assert.strictEqual(T.shouldFallback({}), true);
   assert.strictEqual(T.rowOffset(0, 313), '0px');
   assert.strictEqual(T.rowOffset(1, 313), '0px');
   assert.strictEqual(T.rowOffset(20, 313), '-5947px');
+  assert.strictEqual(T.rowOffset(101, 313, 102, 1834), '-30361px', 'five complete tiles at the end, clear of the remote');
+  assert.strictEqual(T.rowOffset(2, 313, 3, 1834), '0px', 'no scrolling when all episodes fit');
+  assert.strictEqual(T.rowOffset(20, 313, 102, 1834), '-5947px', 'the middle still leaves a preceding tile');
   // moveActive is the class move keyboardNav uses, shared with the restore.
   const cls = (init) => { const set = new Set(init); return { add: (...c) => c.forEach((x) => set.add(x)), remove: (...c) => c.forEach((x) => set.delete(x)), contains: (c) => set.has(c) }; };
   const top = { classList: cls(['activeRow']) };
@@ -261,6 +264,7 @@ assert.strictEqual(T.isTarget(el('vjs-remaining-time vjs-time-control vjs-contro
 assert.strictEqual(T.isTarget(el('vjs-current-time vjs-time-control vjs-control')), false, 'time label');
 assert.strictEqual(T.isTarget(el('vjs-progress-control vjs-control')), false, 'progress bar (media keys seek)');
 assert.strictEqual(T.isTarget(el('vjs-control-text', 'SPAN')), false, 'text inside a button');
+assert.strictEqual(T.isTarget({ parentElement: { closest: () => ({ tagName: 'BUTTON' }) } }), false, 'nested icons do not take focus');
 assert.strictEqual(T.isTarget(el('fullscreen action-bar-button', 'BUTTON')), true, 'player button');
 assert.strictEqual(T.isTarget(el('vjs-play-control vjs-control vjs-button', 'BUTTON')), true, 'play button');
 assert.strictEqual(T.isTarget(el('backButton')), true, 'site button div');
@@ -312,6 +316,86 @@ const press = (calls, keyCode, type = 'keydown') => {
   calls.listeners.filter((l) => l.type === type).forEach((l) => l.fn(ev));
   return ev;
 };
+{
+  const { win, calls } = fakeWin('/w/1', false);
+  const classes = new Set();
+  win.document.documentElement.classList = { add(c) { classes.add(c); }, remove(c) { classes.delete(c); } };
+  const rect = (left, top, width, height) => ({ left, top, right: left + width, bottom: top + height, width, height });
+  const panel = { opacity: '0' };
+  const button = { tagName: 'BUTTON', textContent: 'Quality', parentElement: panel,
+    getBoundingClientRect: () => rect(1200, 880, 100, 64) };
+  const player = { querySelectorAll: sel => sel === 'button' ? [button] : [] };
+  panel.parentElement = player;
+  let video = { parentElement: player, currentTime: 120, duration: 1800,
+    getBoundingClientRect: () => rect(0, 0, 1920, 1080) };
+  win.document.documentElement.contains = el => el === video || el === button || el === player;
+  win.document.querySelectorAll = sel => sel === 'video' ? [video] : sel === 'button' ? [button] : [];
+  win.getComputedStyle = el => ({ opacity: el.opacity || '1', visibility: 'visible', display: 'block' });
+  const tv = T.install(win, 'sheyda');
+  assert.strictEqual(tv.readState().controlsShown, false, 'an opacity-zero controls panel is hidden');
+  for (let i = 0; i < 4; i++) press(calls, 39);
+  assert.strictEqual(video.currentTime, 180, 'holding advances 10 + 10 + 10 + 30');
+  press(calls, 37);
+  assert.strictEqual(video.currentTime, 170, 'changing direction starts again at 10 seconds');
+  panel.opacity = '1';
+  video = { ...video, currentTime: 5 };
+  assert.strictEqual(press(calls, 39).stopped, 0, 'new player keeps arrows when its buttons are visible');
+  assert.strictEqual(video.currentTime, 5);
+  assert.ok(!classes.has('tvfix-scrubbing'), 'new episode has no stale scrub ring');
+  panel.opacity = '0';
+  press(calls, 37);
+  assert.strictEqual(video.currentTime, 0);
+  press(calls, 13);
+  assert.strictEqual(tv.readState().scrubbing, false);
+}
+{
+  const { win, calls } = fakeWin('/w/1', false);
+  let clicked;
+  const option = (name, left) => ({
+    tagName: 'BUTTON', textContent: name, setAttribute() {}, removeAttribute() {},
+    click() { clicked = name; },
+    getBoundingClientRect: () => ({ left, top: 500, right: left + 100, bottom: 580, width: 100, height: 80 }),
+  });
+  const play = option('Play', 975);
+  const quality = option('720p', 1100);
+  const close = option('بستن', 700);
+  let open = true;
+  const menu = { querySelectorAll: () => [quality, close], contains: el => el === quality || el === close };
+  close.parentElement = quality.parentElement = menu;
+  win.document.documentElement.contains = el => el === play || (open && menu.contains(el));
+  win.document.querySelectorAll = sel => sel.includes('button') ? (open ? [play, quality, close] : [play]) : [];
+  const tv = T.install(win, 'sheyda');
+  function arrow() {
+    press(calls, 39);
+    return calls.timers.at(-1).fn;
+  }
+  const delayed = arrow();
+  open = false;
+  delayed();
+  assert.strictEqual(tv.readState().fixFocus, false, 'an old arrow cannot move focus onto the next screen');
+  open = true;
+  arrow()();
+  press(calls, 13);
+  assert.strictEqual(clicked, '720p', 'OK stays in the dialog even when Play is closer');
+  press(calls, 10009);
+  assert.strictEqual(clicked, 'بستن', 'Back closes only the dialog');
+  assert.strictEqual(calls.back, 0);
+}
+{
+  const { win, calls } = fakeWin('/fa/m/show', false);
+  const tile = (id, part) => ({ textContent: 'فصل ۱ قسمت ' + part, getAttribute: () => '/fa/w/' + id,
+    querySelector: () => null, closest: () => null });
+  const tiles = [tile('first', 1), tile('second', 2)];
+  win.document.querySelectorAll = sel => sel.includes('.videoItem') ? tiles : [];
+  win.document.querySelector = sel => sel === '.interviewTitle' ? { textContent: 'فصل ۱ قسمت ۱' } : {};
+  win.localStorage = { getItem: k => k === 'tvfix.finished' ? '{"first":{"next":"second"}}' : null };
+  win.history.replaceState = (_, __, path) => { win.location.pathname = path; };
+  win.PopStateEvent = class {};
+  win.dispatchEvent = () => {};
+  T.install(win, 'filimo');
+  for (const t of calls.timers) if (t.ms === 600) t.fn();
+  assert.strictEqual(win.location.pathname, '/fa/m/second', 'a series URL can show a finished episode by title');
+}
 {
   const { win, calls } = fakeWin('/fa/details/x', false);
   T.install(win, 'filimo');
@@ -442,6 +526,8 @@ const press = (calls, keyCode, type = 'keydown') => {
   assert.strictEqual(T.nextUnwatched(fin, 'e32'), 'e34', 'follows finished episodes to the first unfinished');
   assert.strictEqual(T.nextUnwatched(fin, 'e34'), null, 'an unfinished episode stays');
   assert.strictEqual(T.nextUnwatched(fin, 'loop'), null, 'a loop ends');
+  assert.strictEqual(T.nextUnwatched({ a: { next: 'b' }, b: { next: 'c' }, c: { next: 'b' } }, 'a'), null,
+    'a chain that enters a cycle has no unwatched episode');
   assert.strictEqual(T.nextUnwatched(null, 'e32'), null);
   assert.deepStrictEqual(Object.keys(T.pruneFinished(fin, 2)).sort(), ['e33', 'loop'], 'keeps the newest');
 
@@ -451,4 +537,78 @@ const press = (calls, keyCode, type = 'keydown') => {
   assert.strictEqual(T.inCredits(2566, 2700, 0), true);
   assert.strictEqual(T.inCredits(2500, 2700, 9999), false, 'a mark past the end is ignored');
   assert.strictEqual(T.inCredits(0, 2700, 2500), false);
+}
+
+// Delayed replies and videos left behind by the previous page must not write a different
+// episode's resume time. Exercise the installed handlers, including the real XHR wrappers.
+{
+  const { win, calls } = fakeWin('/fa/w/ep1', false);
+  const requests = [];
+  const store = {};
+  const events = {};
+  const video = {
+    tagName: 'VIDEO', duration: 1000, currentTime: 100, paused: true,
+    getBoundingClientRect: () => ({ left: 0, top: 0, right: 1920, bottom: 1080, width: 1920, height: 1080 }),
+  };
+  win.location.origin = 'http://gw';
+  win.localStorage = { getItem: k => store[k], setItem: (k, v) => { store[k] = v; }, removeItem: k => delete store[k] };
+  win.document.addEventListener = (type, fn) => { events[type] = fn; };
+  win.document.documentElement.contains = el => el === video;
+  win.document.querySelectorAll = sel => sel === 'video' ? [video] : [];
+  win.XMLHttpRequest = class {
+    open(method, url) { this.method = method; this.url = url; }
+    addEventListener(type, fn) { this[type] = fn; }
+    setRequestHeader() {}
+    send(body) { this.body = body; requests.push(this); }
+    answer(response) { this.response = response; this.status = 200; this.load(); }
+  };
+  const p = T.install(win, 'filimo').progress;
+  function watch(uid) {
+    const x = new win.XMLHttpRequest();
+    x.open('GET', '/__w/partner/TV/watch/uid/' + uid);
+    x.send();
+    return () => x.answer({ data: { uid, next_part: { enable: true, uid: uid + '-next' },
+      watch_action: { visit_url: { formAction: '/stat/' + uid }, cast_skip_arr: { cast_s: 950 } } } });
+  }
+  const posts = () => requests.filter(r => r.method === 'POST');
+  const finished = () => JSON.parse(store['tvfix.finished'] || '{}');
+  watch('ep1')();
+  events.pause({ target: video });
+  assert.strictEqual(posts().length, 1, 'pause saves the active episode');
+  const late = watch('ep1');
+  win.location.pathname = '/fa/w/ep2';
+  watch('ep2')();
+  posts()[0].answer({ visitpost: { type: 'success', formAction: '/stat/ep1/again' } });
+  assert.strictEqual(p.statUrl, '/__w/stat/ep2', 'late progress reply cannot replace the new post URL');
+  late();
+  assert.strictEqual(p.info.movieId, 'ep2', 'late watch reply cannot switch episodes');
+  const preview = { ...video, currentTime: 999 };
+  events.pause({ target: preview });
+  events.timeupdate({ target: preview });
+  assert.strictEqual(posts().length, 1, 'a preview never saves playback time');
+  assert.deepStrictEqual(finished(), {}, 'a preview cannot finish the episode');
+  video.currentTime = 955;
+  events.timeupdate({ target: video });
+  assert.strictEqual(finished().ep2.next, 'ep2-next');
+  const creditPost = posts().at(-1);
+  assert.strictEqual(creditPost.url, 'http://gw/__w/stat/ep2');
+  creditPost.answer({ visitpost: { type: 'success', formAction: '/stat/ep2/again' } });
+  assert.strictEqual(p.statUrl, '/__w/stat/ep2/again', 'current episode still advances the post URL');
+  video.currentTime = 300;
+  events.timeupdate({ target: video });
+  assert.deepStrictEqual(finished(), {}, 'rewinding out of the credits keeps this episode resumable');
+  events.pause({ target: video });
+  assert.strictEqual(posts().at(-1).url, 'http://gw/__w/stat/ep2/again');
+  win.document.hidden = true;
+  win.document.querySelector = sel => sel === 'video' ? video : null;
+  video.getBoundingClientRect = () => ({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 });
+  video.currentTime = 307;
+  events.visibilitychange();
+  assert.strictEqual(posts().length, 4, 'TV standby can save the player after it loses its layout');
+  win.location.pathname = '/fa/m/ep2';
+  video.currentTime = 980;
+  events.timeupdate({ target: video });
+  events.pause({ target: video });
+  assert.strictEqual(posts().length, 4, 'a video outside the player cannot overwrite the episode');
+  assert.deepStrictEqual(finished(), {});
 }
