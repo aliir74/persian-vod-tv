@@ -207,10 +207,13 @@ const SITES = {
   },
 };
 SITES.filimo.shim = shimFor([['^https?://(www\\.)?filimo\\.com(?![\\w.-])', '/__w'], ['^https?://api\\.filimo\\.com(?![\\w.-])', '/__a']]);
-// The launcher avoids a cached 301 for /. Restore the home URL before the router and
-// remote script read it, without adding a history entry or touching sign-in parameters.
+// The launcher avoids a cached 301 for /. Restore the home URL before the router runs.
+// replaceState only fixes history. Refresh the cache too, for full navigations back to /.
 SITES.sheyda.shim = shimFor(SHEYDA_ROUTES.map(({ pattern, prefix }) => [`^https?://${pattern}`, prefix]),
-  "if(location.pathname==='/'&&location.search==='?tvlaunch=ir')history.replaceState(history.state,'','/'+location.hash);");
+  `if(location.pathname==='/'&&location.search==='?tvlaunch=ir'){
+  history.replaceState(history.state,'','/'+location.hash);
+  if(window.fetch)fetch('/',{cache:'reload',redirect:'error',headers:{Accept:'text/html'}}).catch(function(){});
+}`);
 
 // The shim and the shared remote-fix script go right after <head>, ahead of every site script.
 function injectHtml(html, site) {

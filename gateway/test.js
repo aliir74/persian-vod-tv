@@ -104,7 +104,11 @@ assert.strictEqual(unrewrite(`/sso?return=${encodeURIComponent(o + '/fa/signin')
     function XHR() {}
     XHR.prototype.open = function (m, u) { ctx.opened.push(u); };
     ctx.XMLHttpRequest = XHR;
-    ctx.fetch = function (u) { ctx.fetched.push(typeof u === 'string' ? u : u.url); };
+    ctx.fetch = function (u, options) {
+      ctx.fetched.push(typeof u === 'string' ? u : u.url);
+      ctx.options = options;
+      return Promise.resolve();
+    };
     ctx.Request = class { constructor(u) { this.url = u; } };
     ctx.window = ctx;
     assert.ok(shim.startsWith('<script>') && shim.endsWith('</script>'), 'shim is one script tag');
@@ -115,9 +119,14 @@ assert.strictEqual(unrewrite(`/sso?return=${encodeURIComponent(o + '/fa/signin')
   const launcher = require('fs').readFileSync(require.resolve('../apps/sheyda/index.html'), 'utf8');
   const path = launcher.match(/path: '([^']+)'/)[1];
   assert.notStrictEqual(path, '/', 'Sheyda must bypass cached home redirects');
-  const landing = run(SITES.sheyda.shim, path + '#home').location;
-  assert.strictEqual(landing.href, o + '/#home', 'the router and Back see the normal home URL');
-  assert.strictEqual(run(SITES.sheyda.shim, '/?ru=abc').location.search, '?ru=abc', 'keep vendor query parameters');
+  const landing = run(SITES.sheyda.shim, path + '#home');
+  assert.strictEqual(landing.location.href, o + '/#home', 'the router and Back see the normal home URL');
+  assert.deepStrictEqual(landing.fetched, ['/'], 'replace the cached 301 for later full navigations home');
+  assert.strictEqual(landing.options.cache, 'reload');
+  assert.strictEqual(landing.options.headers.Accept, 'text/html');
+  const signIn = run(SITES.sheyda.shim, '/?ru=abc');
+  assert.strictEqual(signIn.location.search, '?ru=abc', 'keep vendor query parameters');
+  assert.deepStrictEqual(signIn.fetched, [], 'sign-in does not refresh Home');
   const sh = run(SITES.sheyda.shim);
   new sh.XMLHttpRequest().open('POST', 'https://api.sheyda.tv/query');
   new sh.XMLHttpRequest().open('GET', 'https://cdn.example/v.m3u8');
