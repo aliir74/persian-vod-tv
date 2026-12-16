@@ -72,8 +72,9 @@ node gateway/test.js                                        # tests
    running (Sheyda uses the same host on port 8091; set `GATEWAY_SHEYDA` to change it).
 
 Sign in on the TV with the code it shows: filimo.com/activate for Filimo, www.sheyda.ir/atv for Sheyda.
-After upgrading from a version that opened Sheyda directly, sign in to Sheyda once more: the app now
-opens it through the gateway, which is a new site for the TV's storage.
+For an existing Sheyda installation, update the gateway first, then reinstall Sheyda 0.3.1 or later.
+This avoids a permanent redirect the TV may have cached. If the old app opened Sheyda directly,
+sign in once more through the gateway.
 
 ## Test on the computer first
 

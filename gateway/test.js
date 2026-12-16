@@ -98,8 +98,9 @@ assert.strictEqual(unrewrite(`/sso?return=${encodeURIComponent(o + '/fa/signin')
 // Shim and injection into HTML
 {
   const o = 'http://192.168.0.10:8091';
-  const run = (shim) => {
-    const ctx = { opened: [], fetched: [], location: { origin: o }, URL };
+  const run = (shim, path = '/') => {
+    const ctx = { opened: [], fetched: [], location: new URL(path, o), URL };
+    ctx.history = { replaceState(_, __, url) { ctx.location = new URL(url, o); } };
     function XHR() {}
     XHR.prototype.open = function (m, u) { ctx.opened.push(u); };
     ctx.XMLHttpRequest = XHR;
@@ -110,6 +111,13 @@ assert.strictEqual(unrewrite(`/sso?return=${encodeURIComponent(o + '/fa/signin')
     vm.runInNewContext(shim.slice('<script>'.length, -'</script>'.length), ctx);
     return ctx;
   };
+  // A TV that cached the old 301 for / still follows it without contacting the new gateway.
+  const launcher = require('fs').readFileSync(require.resolve('../apps/sheyda/index.html'), 'utf8');
+  const path = launcher.match(/path: '([^']+)'/)[1];
+  assert.notStrictEqual(path, '/', 'Sheyda must bypass cached home redirects');
+  const landing = run(SITES.sheyda.shim, path + '#home').location;
+  assert.strictEqual(landing.href, o + '/#home', 'the router and Back see the normal home URL');
+  assert.strictEqual(run(SITES.sheyda.shim, '/?ru=abc').location.search, '?ru=abc', 'keep vendor query parameters');
   const sh = run(SITES.sheyda.shim);
   new sh.XMLHttpRequest().open('POST', 'https://api.sheyda.tv/query');
   new sh.XMLHttpRequest().open('GET', 'https://cdn.example/v.m3u8');
