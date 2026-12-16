@@ -63,7 +63,8 @@ inspector() {
 }
 "$SDB" -s "$TV:26101" shell 0 setRWIAppID "$APP_ID" >/dev/null
 trap park EXIT
-"$SDB" -s "$TV:26101" shell 0 execute "$APP_ID" | tail -1
+. scripts/tv-commands.sh
+tv_launch
 
 i=0; until PORT="$(inspector about:blank)"; do
   i=$((i+1)); [ $i -gt 20 ] && { echo "inspector did not come up on $TV (ports $PORTS, stale:${STALE:- none})"; exit 1; }; sleep 1
