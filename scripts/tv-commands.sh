@@ -4,7 +4,10 @@ tv_check_output() {
   tv_success="$1"
   shift
   if tv_output=$("$@" 2>&1); then
-    if printf '%s\n' "$tv_output" | grep -Ei "$tv_success"; then return 0; fi
+    # A device error can precede the CLI's success summary.
+    if ! printf '%s\n' "$tv_output" | grep -Eiq '(install|launch) failed|failed to (install|launch)|cmd_ret:[[:space:]]*-[1-9]'; then
+      if printf '%s\n' "$tv_output" | grep -Ei "$tv_success"; then return 0; fi
+    fi
     tv_status=1
   else
     tv_status=$?

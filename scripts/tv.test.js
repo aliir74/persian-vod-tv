@@ -33,18 +33,24 @@ try {
     echo install >> "$TRACE"
     if [ "$INSTALL" = failed ]; then echo "Failed to install Tizen application."; exit 0; fi
     if [ "$INSTALL" = missing ]; then echo "Tizen application is not successfully installed."; exit 0; fi
+    if [ "$INSTALL" = mixed ]; then
+      echo "app_id[test] install failed[118012]" >&2
+      echo "Tizen application is successfully installed."
+      exit 0
+    fi
     echo "Tizen application is successfully installed."
     exit "$INSTALL"`);
   command('sdb', `
     case " $* " in
       *" execute "*) echo launch >> "$TRACE"
         if [ "$LAUNCH" = failed ]; then echo "launch failed"; exit 0; fi
+        if [ "$LAUNCH" = mixed ]; then echo 'cmd_ret:-1'; LAUNCH=0; fi
         echo "... successfully launched pid = 123 with debug 0"; exit "$LAUNCH";;
     esac`);
   command('nc', 'exit 0');
   command('curl', 'exit 1');
   for (const app of ['filimo', 'sheyda']) {
-    for (const failure of ['failed', '9']) {
+    for (const failure of ['failed', 'mixed', '9']) {
       const install = run(app, failure, '0');
       assert.notEqual(install.status, 0, app + ' must report a failed install');
       assert.equal(install.commands, 'install', 'never launch the previous package');
