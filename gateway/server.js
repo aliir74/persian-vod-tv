@@ -328,11 +328,27 @@ function handler(site) {
       res.writeHead(502);
       res.end('gateway: ' + err.message);
     };
-    const send = (err, socket) => {
+    // Filimo intermittently returns its crane page even for JS chunks. Replay only
+    // bodyless reads of the TV shell, never API calls, media or an Iranian tunnel.
+    const retryShell = site === SITES.filimo && route.host === site.home &&
+      req.method === 'GET' && !headers['transfer-encoding'] && !Number(headers['content-length']) &&
+      !headers.range && /^(?:\/(?:fa|en)?\/?|\/[^?]+\.(?:js|css))$/.test(path.split('?')[0]);
+    const delays = [500, 1000, 2000];
+    const send = (err, socket, attempt = 0) => {
+      if (res.destroyed || res.writableEnded) return;
       if (err) { console.error(new Date().toISOString(), route.host, path, err.message); return upstreamFailed(err); }
       const opts = { host: route.host, path, method: req.method, headers, servername: route.host };
       if (socket) opts.createConnection = () => socket; else opts.agent = https.globalAgent;
+      let discarded = false;
       const up = https.request(opts, (ur) => {
+        if (retryShell && attempt < delays.length && [502, 503, 504].includes(ur.statusCode) &&
+            ur.headers['retry-after'] === undefined) {
+          discarded = true;
+          ur.on('error', () => {}); // A reset on this discarded response cannot fail its replacement.
+          ur.resume();
+          setTimeout(() => send(null, null, attempt + 1), delays[attempt]);
+          return;
+        }
         // A reset after headers arrives on the response, even for buffered HTML and JSON.
         ur.on('error', upstreamFailed);
         const h = { ...ur.headers };
@@ -377,8 +393,8 @@ function handler(site) {
         });
       });
       up.setTimeout(30000, () => up.destroy(new Error('upstream timeout')));
-      up.on('error', upstreamFailed);
-      req.pipe(up);
+      up.on('error', (error) => { if (!discarded) upstreamFailed(error); });
+      if (attempt) up.end(); else req.pipe(up);
     };
 
     if (route.iran) iranTunnel(route.host, send); else send(null, null);
