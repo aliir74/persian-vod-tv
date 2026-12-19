@@ -160,7 +160,7 @@ assert.strictEqual(unrewrite(`/sso?return=${encodeURIComponent(o + '/fa/signin')
 const call = (site, url, ip = '127.0.0.1', method = 'GET', body = '') => {
   const out = { status: 0, headers: {}, body: '' };
   const req = { url, method, headers: { host: '127.0.0.1:8091' }, socket: { remoteAddress: ip } };
-  req.pipe = () => {};
+  req.pipe = (up) => up.end?.();
   req.on = (ev, fn) => { if (ev === 'data' && body) fn(Buffer.from(body)); if (ev === 'end') fn(); return req; };
   const res = {
     writeHead(s, h) { this.headersSent = true; out.status = s; out.headers = h || {}; },
@@ -180,6 +180,49 @@ const call = (site, url, ip = '127.0.0.1', method = 'GET', body = '') => {
   assert.match(t.headers['content-type'], /javascript/);
   assert.strictEqual(call(SITES.filimo, '/__health').body, 'ok');
   assert.strictEqual(call(SITES.sheyda, '/__health', '8.8.8.8').status, 403, 'outside the LAN is refused');
+}
+// Replay transient Filimo failures only for safe, direct page and bundle requests.
+{
+  const https = require('https');
+  const { EventEmitter } = require('events');
+  const original = https.request;
+  const timer = global.setTimeout;
+  let attempts, delays, codes, responseHeaders;
+  function run(url, statuses, method = 'GET', headers = {}, site = SITES.filimo) {
+    attempts = 0;
+    delays = [];
+    codes = statuses;
+    responseHeaders = headers;
+    const out = call(site, url, '127.0.0.1', method);
+    return [out.status, attempts, delays];
+  }
+  try {
+    global.setTimeout = (fn, ms) => { delays.push(ms); fn(); };
+    https.request = (options, respond) => {
+      const request = new EventEmitter();
+      request.setTimeout = () => {};
+      request.end = () => {
+        const response = new EventEmitter();
+        response.headers = { 'content-type': 'text/html', ...responseHeaders };
+        response.statusCode = codes[attempts++];
+        response.resume = () => {};
+        respond(response);
+        response.emit('end');
+      };
+      return request;
+    };
+    assert.deepStrictEqual(run('/fa', [503, 200]), [200, 2, [500]]);
+    assert.deepStrictEqual(run('/index.js?v=1', [502, 504, 200]), [200, 3, [500, 1000]]);
+    assert.deepStrictEqual(run('/', [503, 503, 503, 503]), [503, 4, [500, 1000, 2000]]);
+    assert.deepStrictEqual(run('/', [503], 'GET', { 'retry-after': '60' }), [503, 1, []]);
+    assert.deepStrictEqual(run('/', [404]), [404, 1, []]);
+    assert.deepStrictEqual(run('/', [503], 'GET', {}, SITES.sheyda), [503, 1, []]);
+    assert.deepStrictEqual(run('/video.m3u8', [503]), [503, 1, []]);
+    assert.deepStrictEqual(run('/', [503], 'POST'), [503, 1, []]);
+  } finally {
+    https.request = original;
+    global.setTimeout = timer;
+  }
 }
 // An interrupted response emits an error on the incoming stream, after request setup succeeded.
 {
