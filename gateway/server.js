@@ -1,4 +1,4 @@
-// Gateway for the Filimo and Sheyda TV apps. One process serves each vendor's own TV web client on
+// Gateway for the Filimo, Sheyda and Namava TV apps. One process serves each vendor's own TV web client on
 // its own LAN port and injects gateway/tvfix.js (remote-key and focus fixes) into every HTML page.
 //
 // Filimo (PORT, 8090): sends only Filimo's API calls through an Iranian exit (xray HTTP inbound),
@@ -12,9 +12,11 @@
 //   /                  -> https://tv.sheyda.ir
 //   /__s/<sub>/<path>  -> https://<sub>.sheyda.ir  (sub: api, mikasa, accounts, playpal, gaze, analytics, support)
 //
+// Namava (NAMAVA_PORT, 8092): tv.namava.ir and the www.namava.ir API, direct.
+//
 // Video segments are never touched: the TV fetches them straight from each vendor's CDN.
 //
-// Env: PORT (8090), SHEYDA_PORT (8091), IRAN_PROXY (an HTTP proxy whose exit is in Iran, default
+// Env: PORT (8090), SHEYDA_PORT (8091), NAMAVA_PORT (8092), IRAN_PROXY (an HTTP proxy whose exit is in Iran, default
 // http://127.0.0.1:10809), ALLOW (comma list of client IP prefixes, default 192.168.x.x and
 // localhost), PREFERRED_HEIGHT (720), TVFIX_DEBUG (1 turns on the /__dbg/* debug channel for the
 // TV; off by default because anyone on the LAN could drive it), TVFIX_DEBUG_LOG (its log file,
@@ -29,6 +31,7 @@ const nodePath = require('path');
 
 const PORT = Number(process.env.PORT || 8090);
 const SHEYDA_PORT = Number(process.env.SHEYDA_PORT || 8091);
+const NAMAVA_PORT = Number(process.env.NAMAVA_PORT || 8092);
 const IRAN_PROXY = new URL(process.env.IRAN_PROXY || 'http://127.0.0.1:10809');
 const TVFIX = fs.readFileSync(nodePath.join(__dirname, 'tvfix.js'));
 const ALLOW = (process.env.ALLOW || '192.168.,127.,::1,::ffff:192.168.,::ffff:127.').split(',');
@@ -193,7 +196,28 @@ function sheydaUnrewrite(s, origin) {
   return s;
 }
 
+// Namava selects its API and cookie domain from the page hostname. On a LAN host
+// select the normal Iranian TV site and let the browser set host-only cookies.
+// Leave the router's other hostname checks, phone links and CDN URLs alone.
+function namavaRewrite(body, origin, route) {
+  if (route.prefix) return body;
+  return body
+    .replace(/return window\.location\.hostname;(?=try\{return new URL\(["']https:\/\/www\.namava\.ir["']\))/g, 'return "tv.namava.ir";')
+    .replace(/cookieDomain:["']\.namava\.ir["']/g, 'cookieDomain:""')
+    .replace(/https?:\/\/tv\.namava\.ir(?=[/?#"'\s]|$)/gi, origin);
+}
+
 const SITES = {
+  namava: {
+    name: 'namava', port: NAMAVA_PORT, home: 'tv.namava.ir', media: false,
+    routes: [
+      { prefix: '/__n', host: 'www.namava.ir', iran: false },
+      { prefix: '', host: 'tv.namava.ir', iran: false },
+    ],
+    shim: shimFor([['^https?://www\\.namava\\.ir(?=/api(?:/|[?#]|$))', '/__n']]),
+    rewrite: namavaRewrite,
+    unrewrite: (s, origin) => s.split(origin).join('https://tv.namava.ir'),
+  },
   filimo: {
     name: 'filimo', port: PORT, home: 'tv.filimo.com', routes: ROUTES, media: true,
     rewrite: (body, origin) => rewriteText(body, origin),
@@ -405,6 +429,8 @@ module.exports = { episodesFirstToLast, noHtmlValidators, reorderMaster, preferH
 if (require.main === module) {
   http.createServer(handler(SITES.filimo)).listen(SITES.filimo.port, '0.0.0.0',
     () => console.log(`filimo gateway on :${SITES.filimo.port}, Iran exit ${IRAN_PROXY.href}`));
+  http.createServer(handler(SITES.namava)).listen(SITES.namava.port, '0.0.0.0',
+    () => console.log(`namava gateway on :${SITES.namava.port}, direct`));
   http.createServer(handler(SITES.sheyda)).listen(SITES.sheyda.port, '0.0.0.0',
     () => console.log(`sheyda gateway on :${SITES.sheyda.port}, direct`));
 }

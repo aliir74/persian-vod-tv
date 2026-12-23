@@ -6,4 +6,5 @@ GATEWAY=http://192.168.0.10:8090   # the computer running gateway/server.js; res
 GATEWAY_SSH=my-mac             # ssh host for scripts/deploy-gateway.sh (optional)
 GATEWAY_DIR=persian-vod-tv     # remote dir for the gateway (optional)
 GATEWAY_SHEYDA=http://192.168.0.10:8091   # optional; default is GATEWAY's host on port 8091
+GATEWAY_NAMAVA=http://192.168.0.10:8092   # optional; default is GATEWAY's host on port 8092
 GATEWAY_LABEL=local.persian-vod-tv.gateway   # LaunchAgent label on the gateway machine (optional)

@@ -26,9 +26,14 @@ assert.strictEqual(L.gatewayFor('sheyda', 'http://10.0.0.5:8090', ''), 'http://1
 assert.strictEqual(L.gatewayFor('sheyda', 'http://10.0.0.5:8090/', ''), 'http://10.0.0.5:8091');
 assert.strictEqual(L.gatewayFor('sheyda', 'http://10.0.0.5:8090', 'http://10.0.0.9:9000'), 'http://10.0.0.9:9000');
 
+assert.strictEqual(L.gatewayFor('namava', 'http://10.0.0.5:8090/', 'http://other:8091'), 'http://10.0.0.5:8092');
+assert.strictEqual(L.gatewayFor('namava', 'http://host/', '', 'http://custom:9100'), 'http://custom:9100');
+assert.throws(() => L.gatewayFor('unknown', 'http://host'), /unknown site/);
+
 // Each app gets its own Chrome port; --port overrides.
 assert.strictEqual(L.parseArgs(['filimo']).port, 9333);
 assert.strictEqual(L.parseArgs(['sheyda']).port, 9334);
+assert.strictEqual(L.parseArgs(['namava']).port, 9335);
 assert.strictEqual(L.parseArgs(['sheyda', '--port', '9500']).port, 9500);
 assert.deepStrictEqual(L.parseArgs(['filimo', '--fresh', '--seed-login', '--gateway-tvfix']),
   { app: 'filimo', fresh: true, seedLogin: true, gatewayTvfix: true, port: 9333 });

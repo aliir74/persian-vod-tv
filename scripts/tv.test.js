@@ -49,7 +49,7 @@ try {
     esac`);
   command('nc', 'exit 0');
   command('curl', 'exit 1');
-  for (const app of ['filimo', 'sheyda']) {
+  for (const app of ['filimo', 'sheyda', 'namava']) {
     for (const failure of ['failed', 'mixed', '9']) {
       const install = run(app, failure, '0');
       assert.notEqual(install.status, 0, app + ' must report a failed install');
@@ -63,6 +63,9 @@ try {
     const pack = run(app, 'failed', 'failed', 'tv.sh', '--package-only');
     assert.equal(pack.status, 0);
     assert.equal(pack.commands, '');
+    const index = path.join(path.dirname(pack.stdout.trim().slice(5)), 'app/index.html');
+    const port = { filimo: 8090, sheyda: 8091, namava: 8092 }[app];
+    assert.ok(fs.readFileSync(index, 'utf8').includes(`gateway: 'http://127.0.0.1:${port}'`), app + ' packaged gateway');
   }
   const debug = run('sheyda', '0', 'failed', 'tv-open.sh');
   assert.notEqual(debug.status, 0);

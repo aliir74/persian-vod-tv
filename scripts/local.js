@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Run an app in desktop Chrome the way the TV runs it, to test before installing on the TV.
-// Usage: node scripts/local.js <filimo|sheyda> [--fresh] [--seed-login] [--gateway-tvfix] [--port N]
+// Usage: node scripts/local.js <filimo|sheyda|namava> [--fresh] [--seed-login] [--gateway-tvfix] [--port N]
 //   It serves the app's launcher page locally, opens it in a 1920x1080 Chrome window with a TV user
 //   agent, and follows it to the gateway, so Back on the site's home exits through the launcher.
 //   The page gets this checkout's gateway/tvfix.js, not the gateway's copy (--gateway-tvfix for that).
@@ -9,15 +9,16 @@
 //   Each app keeps its own Chrome profile in ~/.persian-vod-tv-local/<app>, so a login stays.
 //   On a new profile Filimo's login is copied from ~/.persian-vod-tv-backup (made by tv-open.sh).
 //   Sheyda's only with --seed-login: its tokens may rotate and sign the TV out.
-//   --fresh deletes the profile first. Chrome's DevTools port stays open (filimo 9333, sheyda 9334),
+//   --fresh deletes the profile first. Chrome's DevTools port stays open (filimo 9333, sheyda 9334, namava 9335),
 //   so `TV_DEBUG=127.0.0.1:9333 node scripts/tv-cdp.js shot x.png|key 10009|eval ...` works here too.
-// Settings from env or config.local.sh: GATEWAY, GATEWAY_SHEYDA, TV_UA, CHROME. Needs Node 22+.
+// Settings from env or config.local.sh: GATEWAY, GATEWAY_SHEYDA, GATEWAY_NAMAVA, TV_UA, CHROME. Needs Node 22+.
 'use strict';
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
 const { spawn } = require('child_process');
+const { gatewayFor } = require('./gateways');
 const { appPage } = require('./tv-cdp');
 
 const ROOT = path.join(__dirname, '..');
@@ -39,12 +40,6 @@ function conf(name) {
     const m = fs.readFileSync(path.join(ROOT, 'config.local.sh'), 'utf8').match(new RegExp('^' + name + '=([^\\s#]+)', 'm'));
     return m ? m[1] : '';
   } catch { return ''; }
-}
-
-// Same rule as scripts/gateways.sh: Sheyda defaults to GATEWAY's host on port 8091.
-function gatewayFor(app, gateway, gatewaySheyda) {
-  if (app !== 'sheyda') return gateway;
-  return gatewaySheyda || gateway.replace(/:[0-9]+\/?$/, '') + ':8091';
 }
 
 // The page script that turns Mac keys into remote keys. A remapped key is swallowed before any site
@@ -118,7 +113,7 @@ function parseArgs(argv) {
     else throw new Error('unknown argument: ' + a);
   }
   // One Chrome per app, each on its own port, so two apps never share a window or a profile.
-  if (!o.port) o.port = o.app === 'sheyda' ? 9334 : 9333;
+  if (!o.port) o.port = { filimo: 9333, sheyda: 9334, namava: 9335 }[o.app] || 9333;
   return o;
 }
 
@@ -171,12 +166,12 @@ function cdp(wsUrl) {
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (!opts.app || !fs.existsSync(path.join(ROOT, 'apps', opts.app, 'index.html'))) {
-    throw new Error('usage: node scripts/local.js <filimo|sheyda> [--fresh] [--seed-login] [--gateway-tvfix] [--port N]');
+    throw new Error('usage: node scripts/local.js <filimo|sheyda|namava> [--fresh] [--seed-login] [--gateway-tvfix] [--port N]');
   }
   const app = opts.app;
   const gwBase = conf('GATEWAY');
   if (!gwBase) throw new Error('set GATEWAY (env or config.local.sh), e.g. http://192.168.0.10:8090');
-  const gateway = gatewayFor(app, gwBase, conf('GATEWAY_SHEYDA')).replace(/\/$/, '');
+  const gateway = gatewayFor(app, gwBase, conf('GATEWAY_SHEYDA'), conf('GATEWAY_NAMAVA')).replace(/\/$/, '');
   const health = await fetch(gateway + '/__health', { signal: AbortSignal.timeout(5000) }).then((r) => r.status, () => 0);
   if (health !== 200) throw new Error('gateway not answering at ' + gateway + '/__health (is gateway/server.js running?)');
 

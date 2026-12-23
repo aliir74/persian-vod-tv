@@ -95,6 +95,24 @@ assert.strictEqual(unrewrite(`/sso?return=${encodeURIComponent(o + '/fa/signin')
   assert.strictEqual(sheydaUnrewrite('/x?r=' + encodeURIComponent(o + '/a'), o), '/x?r=' + encodeURIComponent('https://tv.sheyda.ir/a'));
   assert.strictEqual(sheydaUnrewrite(o + '/__s/api/x', o), 'https://api.sheyda.ir/x');
 }
+// Namava only chooses its production configuration on the TV hostname.
+{
+  const site = SITES.namava;
+  const origin = 'http://192.168.0.10:8092';
+  assert.strictEqual(site.port, 8092);
+  const home = routeFor(site, '/search');
+  const api = routeFor(site, '/__n/api/v1.0/applications/configs');
+  assert.strictEqual(home.host, 'tv.namava.ir');
+  assert.strictEqual(api.host, 'www.namava.ir');
+  assert.ok(site.routes.every(r => !r.iran));
+  const bundle = 'function host(){if(typeof window!=="undefined")return window.location.hostname;try{return new URL("https://www.namava.ir").hostname}catch(e){return ""}}';
+  const rewritten = site.rewrite(bundle + ';[host(),{cookieDomain:".namava.ir"}.cookieDomain,window.location.hostname]', origin, home);
+  assert.deepStrictEqual(Array.from(vm.runInNewContext(rewritten, { window: { location: new URL(origin) } })),
+    ['tv.namava.ir', '', '192.168.0.10'], 'configure the TV client without changing router checks');
+  assert.strictEqual(site.rewrite('https://tv.namava.ir/search', origin, home), origin + '/search');
+  assert.strictEqual(site.rewrite('https://tv.namava.ir/search', origin, api), 'https://tv.namava.ir/search');
+  assert.strictEqual(site.unrewrite(origin + '/search', origin), 'https://tv.namava.ir/search');
+}
 // Shim and injection into HTML
 {
   const o = 'http://192.168.0.10:8091';
@@ -138,6 +156,13 @@ assert.strictEqual(unrewrite(`/sso?return=${encodeURIComponent(o + '/fa/signin')
   sh.window.fetch(new URL('https://mikasa.sheyda.ir/graphql'));
   assert.strictEqual(sh.opened.at(-1), o + '/__s/accounts/query');
   assert.strictEqual(sh.fetched.at(-1), o + '/__s/mikasa/graphql');
+  const na = run(SITES.namava.shim);
+  new na.XMLHttpRequest().open('GET', 'https://www.namava.ir/api/v6.0/menus');
+  assert.deepStrictEqual(na.opened, [o + '/__n/api/v6.0/menus']);
+  for (const url of ['https://static.namava.ir/a.mp4', 'https://www.namava.ir/activate', 'https://www.namava.ir/api2']) {
+    na.fetch(url);
+    assert.strictEqual(na.fetched.at(-1), url);
+  }
   const fi = run(SITES.filimo.shim);
   new fi.XMLHttpRequest().open('GET', 'https://api.filimo.com/x');
   new fi.XMLHttpRequest().open('GET', 'https://www.filimo.com/y');
@@ -150,6 +175,7 @@ assert.strictEqual(unrewrite(`/sso?return=${encodeURIComponent(o + '/fa/signin')
   const html = '<html><head><title>x</title></head></html>';
   const tag = (name) => `<script src="/__tvfix.js" data-site="${name}"></script>`;
   assert.strictEqual(injectHtml(html, SITES.sheyda), `<html><head>${SITES.sheyda.shim}${tag('sheyda')}<title>x</title></head></html>`);
+  assert.ok(injectHtml(html, SITES.namava).includes(`<head>${SITES.namava.shim}${tag('namava')}`));
   assert.ok(injectHtml(html, SITES.filimo).includes(`<head>${SITES.filimo.shim}${tag('filimo')}`));
   assert.strictEqual(injectHtml('<html><body>x</body></html>', SITES.sheyda), '<html><body>x</body></html>', 'no <head>: unchanged');
   const hdr = '<html><body><header class="x">h</header></body></html>';

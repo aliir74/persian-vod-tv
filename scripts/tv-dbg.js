@@ -6,8 +6,8 @@
 //   node scripts/tv-dbg.js tail <site>                 stream reports (keys, errors, eval results)
 //   node scripts/tv-dbg.js snapshot <site> <out.png>   render the page's HTML on this computer
 //
-// site: filimo or sheyda. Gateway addresses come from env, else config.local.sh: GATEWAY (Filimo)
-// and GATEWAY_SHEYDA (default: GATEWAY's host on port 8091, as in scripts/gateways.sh).
+// site: filimo, sheyda or namava. Gateway addresses come from env, else config.local.sh: GATEWAY (Filimo)
+// and optional GATEWAY_SHEYDA and GATEWAY_NAMAVA overrides.
 // snapshot is approximate (no video plane, no TV overscan) and needs the agent-browser CLI.
 'use strict';
 const fs = require('fs');
@@ -15,6 +15,7 @@ const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
+const { gatewayFor } = require('./gateways');
 const ROOT = path.join(__dirname, '..');
 
 function config() {
@@ -29,14 +30,12 @@ function config() {
   return out;
 }
 
-function gatewayFor(site) {
+function gatewayAddress(site) {
   const c = config();
   const filimo = process.env.GATEWAY || c.GATEWAY;
   if (!filimo) throw new Error('set GATEWAY (env or config.local.sh)');
-  if (site === 'filimo') return filimo.replace(/\/$/, '');
-  if (site !== 'sheyda') throw new Error(`unknown site: ${site} (filimo or sheyda)`);
-  const sheyda = process.env.GATEWAY_SHEYDA || c.GATEWAY_SHEYDA || `${filimo.replace(/:[0-9]+\/?$/, '')}:8091`;
-  return sheyda.replace(/\/$/, '');
+  return gatewayFor(site, filimo, process.env.GATEWAY_SHEYDA || c.GATEWAY_SHEYDA,
+    process.env.GATEWAY_NAMAVA || c.GATEWAY_NAMAVA).replace(/\/$/, '');
 }
 
 async function api(base, pathAndQuery, body) {
@@ -99,7 +98,7 @@ async function main() {
   const [cmd, site, arg] = process.argv.slice(2);
   const usage = 'usage: tv-dbg.js eval <site> <js> | tail <site> | snapshot <site> <out.png>';
   if (!cmd || !site) throw new Error(usage);
-  const base = gatewayFor(site);
+  const base = gatewayAddress(site);
   if (cmd === 'eval') {
     if (!arg) throw new Error(usage);
     const r = await evaluate(base, arg);

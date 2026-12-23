@@ -2,8 +2,7 @@
 # Package an app, sign it with your Samsung certificate profile and install it on the TV.
 # Usage: scripts/tv.sh <app> [<tv-ip>|--package-only]     e.g. scripts/tv.sh filimo 192.168.0.20
 # Settings come from env or config.local.sh (see config.example.sh): TIZEN_PROFILE, GATEWAY, TV_IP,
-# GATEWAY_SHEYDA (optional; default is GATEWAY's host on port 8091). Both apps open their site
-# through the gateway: filimo uses GATEWAY, sheyda uses GATEWAY_SHEYDA.
+# GATEWAY_SHEYDA and GATEWAY_NAMAVA (optional, see scripts/gateways.sh).
 set -e
 cd "$(dirname "$0")/.."
 [ -f config.local.sh ] && . ./config.local.sh
@@ -20,6 +19,7 @@ if grep -q __GATEWAY__ "$OUT/app/index.html"; then
   . scripts/gateways.sh
   GW="$GATEWAY"
   [ "$APP" = sheyda ] && GW="$GATEWAY_SHEYDA"
+  [ "$APP" = namava ] && GW="$GATEWAY_NAMAVA"
   sed -i.bak "s#__GATEWAY__#$GW#g" "$OUT/app/index.html" && rm "$OUT/app/index.html.bak"
 fi
 "$TIZEN" package -t wgt -s "$PROFILE" -- "$OUT/app" -o "$OUT" >/dev/null

@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- Replace HOME_DIR with your home directory, copy to ~/Library/LaunchAgents/, then
      launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.persian-vod-tv.gateway.plist
-     Optional variable for EnvironmentVariables: SHEYDA_PORT (Sheyda port, default 8091). -->
+     Optional ports in EnvironmentVariables: SHEYDA_PORT (8091) and NAMAVA_PORT (8092). -->
 <plist version="1.0"><dict>
   <key>Label</key><string>local.persian-vod-tv.gateway</string>
   <key>ProgramArguments</key><array>

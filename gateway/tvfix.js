@@ -12,7 +12,7 @@
   var MEDIA = [KEYS.MediaPlayPause, KEYS.MediaPlay, KEYS.MediaPause, KEYS.MediaStop, KEYS.MediaRewind, KEYS.MediaFastForward];
 
   // The site's home screen: Back there exits the app.
-  var HOME = { filimo: /^\/[a-z]{2}\/?$/, sheyda: /^\/?$/ };
+  var HOME = { filimo: /^\/[a-z]{2}\/?$/, sheyda: /^\/?$/, namava: /^\/?$/ };
 
   function isHome(site, pathname, search) {
     return !!HOME[site] && HOME[site].test(pathname) && !search;
@@ -357,6 +357,15 @@
       playButton: null,
       progress: true
     },
+    namava: {
+      // Namava handles arrows and OK with its own spatial navigation.
+      // Trailers open over the current page and have a focusable close button.
+      overlay: ['.focusable[class*="e-close-"]'],
+      closeOverlay: function (el) { if (el) el.click(); },
+      dialogPlayer: true,
+      fallback: false,
+      focusable: '.focusable'
+    },
     sheyda: {
       overlay: ['[role=dialog]', '[aria-modal=true]'],
       // Sheyda's player dialogs (quality) carry build-hashed classes and no dialog role; they close
@@ -462,18 +471,18 @@
       return null;
     }
 
-    // The playing video: a connected <video> that covers at least half the viewport.
+    // Ignore small background videos. A Namava trailer fills only 40% of the screen.
     function findVideo(standby) {
       var vids = toArray(doc.querySelectorAll('video'));
       // Tizen can remove layout before visibilitychange. Never guess between two videos.
       if (standby && vids.length === 1) return vids[0];
-      var half = win.innerWidth * win.innerHeight / 2;
+      var minimum = win.innerWidth * win.innerHeight * (adapter.dialogPlayer && findOverlay() ? 0.25 : 0.5);
       for (var i = 0; i < vids.length; i++) {
         if (!connected(vids[i])) continue;
         var r = rectOf(vids[i]);
         var w = Math.min(r.right, win.innerWidth) - Math.max(r.left, 0);
         var h = Math.min(r.bottom, win.innerHeight) - Math.max(r.top, 0);
-        if (w > 0 && h > 0 && w * h >= half && displayed(vids[i])) return vids[i];
+        if (w > 0 && h > 0 && w * h >= minimum && displayed(vids[i])) return vids[i];
       }
       return null;
     }
@@ -532,6 +541,9 @@
     }
 
     function goBack() {
+      // Stop, like Back, should dismiss a trailer without leaving its parent page.
+      var dialog = adapter.dialogPlayer && findOverlay();
+      if (dialog) return adapter.closeOverlay(dialog, win);
       var nav = win.navigation;
       if (adapter.episodes && nav && nav.currentEntry && nav.entries) {
         var urls = nav.entries().map(function (en) { return en.url; });

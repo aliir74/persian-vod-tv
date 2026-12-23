@@ -317,6 +317,33 @@ const press = (calls, keyCode, type = 'keydown') => {
   calls.listeners.filter((l) => l.type === type).forEach((l) => l.fn(ev));
   return ev;
 };
+// Namava's trailer is a dialog over Home, smaller than the normal player.
+{
+  const { win, calls } = fakeWin('/', true);
+  let open = true;
+  const close = { click() { open = false; }, getBoundingClientRect: () => ({ left: 300, top: 100, width: 40, height: 40, right: 340, bottom: 140 }) };
+  const video = { currentTime: 4, duration: 58, paused: false, pause() { this.paused = true; },
+    getBoundingClientRect: () => ({ left: 355, top: 156, right: 1565, bottom: 836 }) };
+  win.document.documentElement.contains = () => true;
+  win.document.querySelectorAll = sel => !open ? [] : sel === 'video' ? [video] : sel.includes('e-close-') ? [close] : [];
+  T.install(win, 'namava');
+  assert.strictEqual(press(calls, 37).stopped, 0, 'let Namava handle arrows');
+  press(calls, 19);
+  assert.ok(video.paused, 'pause reaches the smaller trailer');
+  press(calls, 417);
+  assert.strictEqual(video.currentTime, 14);
+  for (const key of [413, 10009]) {
+    open = true;
+    press(calls, key);
+    assert.ok(!open, 'close trailer without leaving Home');
+    assert.strictEqual(calls.exit + calls.back, 0);
+  }
+  press(calls, 10009);
+  assert.strictEqual(calls.exit, 1);
+  win.location.pathname = '/search';
+  press(calls, 10009);
+  assert.strictEqual(calls.back, 1);
+}
 {
   const { win, calls } = fakeWin('/w/1', false);
   const classes = new Set();
