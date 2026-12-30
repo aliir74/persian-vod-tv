@@ -5,8 +5,18 @@ const T = require('./tvfix');
 
 // Task 2.1: key map and Back decision
 assert.deepStrictEqual(T.KEYS, {
-  Back: 10009, Enter: 13, Left: 37, Up: 38, Right: 39, Down: 40,
-  MediaPlayPause: 10252, MediaPlay: 415, MediaPause: 19, MediaStop: 413, MediaRewind: 412, MediaFastForward: 417,
+  Back: 10009,
+  Enter: 13,
+  Left: 37,
+  Up: 38,
+  Right: 39,
+  Down: 40,
+  MediaPlayPause: 10252,
+  MediaPlay: 415,
+  MediaPause: 19,
+  MediaStop: 413,
+  MediaRewind: 412,
+  MediaFastForward: 417,
 });
 assert.strictEqual(T.isHome('filimo', '/fa', ''), true);
 assert.strictEqual(T.isHome('filimo', '/fa/', ''), true);
@@ -15,7 +25,8 @@ assert.strictEqual(T.isHome('filimo', '/fa/details/abc', ''), false);
 assert.strictEqual(T.isHome('sheyda', '/', ''), true);
 assert.strictEqual(T.isHome('sheyda', '/watch-list', ''), false);
 
-const st = (over) => Object.assign({ site: 'filimo', pathname: '/fa/details/x', search: '', overlayOpen: false, hasVideo: false, paused: false, fixFocus: false }, over);
+const st = (over) =>
+  Object.assign({ site: 'filimo', pathname: '/fa/details/x', search: '', overlayOpen: false, hasVideo: false, paused: false, fixFocus: false }, over);
 assert.deepStrictEqual(T.keyAction(10009, st({ overlayOpen: true })), { do: 'close-overlay' });
 assert.deepStrictEqual(T.keyAction(10009, st({ overlayOpen: true, pathname: '/fa' })), { do: 'close-overlay' }, 'an open menu closes before exit');
 assert.deepStrictEqual(T.keyAction(10009, st({ pathname: '/fa' })), { do: 'exit' });
@@ -64,7 +75,8 @@ assert.strictEqual(T.keyAction(65, st()), null, 'other keys are not touched');
 // timeline was out of reach. Bar hidden: Left/Right seek and stay in scrub mode until Up, Down or
 // OK hand the keys back; with the bar (or the skip prompt) on screen, the player keeps them.
 {
-  const sp = (over) => st(Object.assign({ site: 'sheyda', pathname: '/w/x', hasVideo: true, scrub: true, seekable: true, controlsShown: false, scrubbing: false }, over));
+  const sp = (over) =>
+    st(Object.assign({ site: 'sheyda', pathname: '/w/x', hasVideo: true, scrub: true, seekable: true, controlsShown: false, scrubbing: false }, over));
   assert.deepStrictEqual(T.keyAction(39, sp()), { do: 'scrub', delta: 1 }, 'Right with the bar hidden');
   assert.deepStrictEqual(T.keyAction(37, sp()), { do: 'scrub', delta: -1 }, 'Left with the bar hidden');
   assert.deepStrictEqual(T.keyAction(39, sp({ controlsShown: true, scrubbing: true })), { do: 'scrub', delta: 1 }, 'keeps scrubbing once the bar is up');
@@ -91,10 +103,26 @@ assert.strictEqual(T.seekTarget(50, 100, -10), 40);
 {
   const fakeVideo = (over) => {
     const calls = [];
-    return Object.assign({ calls, paused: false, currentTime: 50, duration: 100, play() { calls.push('play'); }, pause() { calls.push('pause'); } }, over);
+    return Object.assign(
+      {
+        calls,
+        paused: false,
+        currentTime: 50,
+        duration: 100,
+        play() {
+          calls.push('play');
+        },
+        pause() {
+          calls.push('pause');
+        },
+      },
+      over
+    );
   };
   let backs = 0;
-  const goBack = () => { backs += 1; };
+  const goBack = () => {
+    backs += 1;
+  };
   let vid = fakeVideo();
   T.applyMedia(vid, { do: 'play' }, goBack);
   assert.deepStrictEqual(vid.calls, ['play']);
@@ -140,10 +168,22 @@ assert.strictEqual(T.shouldFallback({}), true);
 // position on screen, using Filimo's own classes (activeItem, activeRow, lastActive).
 {
   const mk = () => {
-    const cls = (init) => { const set = new Set(init); return { add: (...c) => c.forEach((x) => set.add(x)), remove: (...c) => c.forEach((x) => set.delete(x)), contains: (c) => set.has(c), set }; };
+    const cls = (init) => {
+      const set = new Set(init);
+      return { add: (...c) => c.forEach((x) => set.add(x)), remove: (...c) => c.forEach((x) => set.delete(x)), contains: (c) => set.has(c), set };
+    };
     // two rows: row p = keys at (0,0) (60,0) / (0,60); row e = key at (0,120)
-    const rows = [{ name: 'p', classList: cls([]) }, { name: 'e', classList: cls([]) }];
-    const key = (row, x, y, t) => ({ t, row, parentRow: rows[row], classList: cls([]), getBoundingClientRect: () => ({ left: x, top: y, right: x + 50, bottom: y + 50 }) });
+    const rows = [
+      { name: 'p', classList: cls([]) },
+      { name: 'e', classList: cls([]) },
+    ];
+    const key = (row, x, y, t) => ({
+      t,
+      row,
+      parentRow: rows[row],
+      classList: cls([]),
+      getBoundingClientRect: () => ({ left: x, top: y, right: x + 50, bottom: y + 50 }),
+    });
     const keys = [key(0, 60, 0, 'a'), key(0, 0, 0, 'b'), key(0, 60, 60, 'c'), key(1, 60, 120, 'd')];
     rows[0].classList.add('activeRow');
     keys[0].classList.add('activeItem', 'lastActive');
@@ -159,7 +199,9 @@ assert.strictEqual(T.shouldFallback({}), true);
   t = mk();
   assert.strictEqual(nav(t.doc, 'down', t.keys, rowOf), 'moved');
   assert.ok(t.keys[2].classList.contains('activeItem'), 'down: key below in the same row element');
-  t = mk(); nav(t.doc, 'down', t.keys, rowOf); assert.strictEqual(nav(t.doc, 'down', t.keys, rowOf), 'moved');
+  t = mk();
+  nav(t.doc, 'down', t.keys, rowOf);
+  assert.strictEqual(nav(t.doc, 'down', t.keys, rowOf), 'moved');
   assert.ok(t.keys[3].classList.contains('activeItem'), 'down: into the next row element');
   assert.ok(t.rows[1].classList.contains('activeRow') && !t.rows[0].classList.contains('activeRow'), 'activeRow follows');
   assert.ok(t.keys[2].classList.contains('lastActive'), 'leaving a row keeps its lastActive, as Filimo does');
@@ -168,11 +210,13 @@ assert.strictEqual(T.shouldFallback({}), true);
   assert.strictEqual(nav(t.doc, 'up', t.keys, rowOf), 'out', 'above the top row: Filimo moves to the search box');
   assert.strictEqual(nav(t.doc, 'right', t.keys, rowOf), 'edge', 'nothing to the right: swallowed, no wrap');
   // Found on the TV: Right at the end of the English row jumped up to the Persian rows (T to غ).
-  t = mk(); nav(t.doc, 'down', t.keys, rowOf);
+  t = mk();
+  nav(t.doc, 'down', t.keys, rowOf);
   assert.strictEqual(nav(t.doc, 'left', t.keys, rowOf), 'edge', 'left/right stay on the same line');
   assert.ok(t.keys[2].classList.contains('activeItem'), 'and focus stays put');
   assert.strictEqual(nav({ querySelector: () => null }, 'left', t.keys, rowOf), null, 'no active key: not ours');
-  const other = mk(); other.keys[0].classList.remove('activeItem');
+  const other = mk();
+  other.keys[0].classList.remove('activeItem');
   assert.strictEqual(nav(other.doc, 'left', other.keys, rowOf), null, 'active item outside the keyboard: not ours');
 }
 // Found on the TV (Filimo search, 2026-12-02): the focused search box opens the TV's system
@@ -180,7 +224,13 @@ assert.strictEqual(T.shouldFallback({}), true);
 // and sets inputMode none. A read-only box keeps the system keyboard shut; Filimo's keys still type.
 {
   let blurred = 0;
-  const input = { id: 'searchInput', readOnly: false, blur() { blurred += 1; } };
+  const input = {
+    id: 'searchInput',
+    readOnly: false,
+    blur() {
+      blurred += 1;
+    },
+  };
   const doc = { getElementById: (id) => (id === 'searchInput' ? input : null), activeElement: input };
   T.ADAPTERS.filimo.fixInputs(doc);
   assert.strictEqual(input.readOnly, true, 'Filimo search box is read-only');
@@ -223,11 +273,17 @@ assert.strictEqual(T.shouldFallback({}), true);
   assert.strictEqual(T.rowOffset(20, 313, 102, 1834), '-5947px', 'the middle still leaves a preceding tile');
   assert.strictEqual(T.rowOffset(1, 417, 2, 800), '-417px', 'when only one fits, show the focused tile');
   // moveActive is the class move keyboardNav uses, shared with the restore.
-  const cls = (init) => { const set = new Set(init); return { add: (...c) => c.forEach((x) => set.add(x)), remove: (...c) => c.forEach((x) => set.delete(x)), contains: (c) => set.has(c) }; };
+  const cls = (init) => {
+    const set = new Set(init);
+    return { add: (...c) => c.forEach((x) => set.add(x)), remove: (...c) => c.forEach((x) => set.delete(x)), contains: (c) => set.has(c) };
+  };
   const top = { classList: cls(['activeRow']) };
   const row = { classList: cls([]) };
   const btn = { row: top, classList: cls(['activeItem', 'lastActive']) };
-  const tiles = [{ row, classList: cls(['lastActive']) }, { row, classList: cls([]) }];
+  const tiles = [
+    { row, classList: cls(['lastActive']) },
+    { row, classList: cls([]) },
+  ];
   T.moveActive(btn, tiles[1], (k) => k.row, tiles);
   assert.ok(tiles[1].classList.contains('activeItem') && tiles[1].classList.contains('lastActive'), 'tile focused');
   assert.ok(!tiles[0].classList.contains('lastActive'), 'one lastActive per row');
@@ -243,10 +299,30 @@ assert.strictEqual(T.shouldFallback({}), true);
   const f = T.ADAPTERS.filimo;
   assert.strictEqual(f.overlay[0], '#subtitle-menu', 'the subtitle menu counts as an open overlay');
   let clicks = 0;
-  f.closeOverlay({ id: 'subtitle-menu', classList: { contains: () => false }, click() { clicks += 1; } }, {});
+  f.closeOverlay(
+    {
+      id: 'subtitle-menu',
+      classList: { contains: () => false },
+      click() {
+        clicks += 1;
+      },
+    },
+    {}
+  );
   assert.strictEqual(clicks, 1, 'Back closes it with a click on its backdrop');
   let lock = true;
-  f.closeOverlay({ id: '', classList: { contains: (c) => c === 'vjs-lock-showing' && lock, remove: () => { lock = false; } } }, {});
+  f.closeOverlay(
+    {
+      id: '',
+      classList: {
+        contains: (c) => c === 'vjs-lock-showing' && lock,
+        remove: () => {
+          lock = false;
+        },
+      },
+    },
+    {}
+  );
   assert.strictEqual(lock, false, 'video.js menus still close the default way');
 }
 // Found on the TV (Sheyda player, 2026-12-04): Back on the quality dialog left the player.
@@ -255,8 +331,18 @@ assert.strictEqual(T.shouldFallback({}), true);
   const s = T.ADAPTERS.sheyda;
   assert.strictEqual(s.closeText, 'بستن', 'a visible Close button counts as an open overlay');
   let clicks = 0;
-  s.closeOverlay({ tagName: 'BUTTON', textContent: ' بستن ', classList: { contains: () => false }, click() { clicks += 1; } }, {});
-  assert.strictEqual(clicks, 1, 'Back clicks the dialog\'s own Close button');
+  s.closeOverlay(
+    {
+      tagName: 'BUTTON',
+      textContent: ' بستن ',
+      classList: { contains: () => false },
+      click() {
+        clicks += 1;
+      },
+    },
+    {}
+  );
+  assert.strictEqual(clicks, 1, "Back clicks the dialog's own Close button");
 }
 // Found on the TV (Filimo player, 2026-12-02): the fallback stopped on the time labels, the
 // progress bar and the text span inside a button. Only things that do something on Enter count.
@@ -283,7 +369,13 @@ function fakeWin(pathname, withTizen) {
     querySelectorAll: () => [],
     querySelector: () => null,
     getElementById: () => null,
-    createElement: (tag) => ({ tagName: tag, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } }),
+    createElement: (tag) => ({
+      tagName: tag,
+      attrs: {},
+      setAttribute(k, v) {
+        this.attrs[k] = v;
+      },
+    }),
     head: { appendChild: (el) => calls.appended.push(el) },
     documentElement: { contains: () => false },
     body: null,
@@ -292,28 +384,64 @@ function fakeWin(pathname, withTizen) {
   const win = {
     document: doc,
     addEventListener: (type, fn, capture) => calls.listeners.push({ type, fn, capture }),
-    history: { length: 2, back: () => { calls.back += 1; }, go: (d) => calls.go.push(d) },
+    history: {
+      length: 2,
+      back: () => {
+        calls.back += 1;
+      },
+      go: (d) => calls.go.push(d),
+    },
     getComputedStyle: () => ({ cursor: 'auto', display: 'block', visibility: 'visible' }),
-    MutationObserver: class { constructor(fn) { this.fn = fn; } observe() {} disconnect() {} takeRecords() { return []; } },
-    setTimeout: (fn, ms) => { calls.timers.push({ fn, ms }); return calls.timers.length; },
+    MutationObserver: class {
+      constructor(fn) {
+        this.fn = fn;
+      }
+      observe() {}
+      disconnect() {}
+      takeRecords() {
+        return [];
+      }
+    },
+    setTimeout: (fn, ms) => {
+      calls.timers.push({ fn, ms });
+      return calls.timers.length;
+    },
     clearTimeout: () => {},
     location: { pathname, search: '' },
     innerWidth: 1920,
     innerHeight: 1080,
     scrollX: 0,
     scrollY: 0,
-    close: () => { calls.close += 1; },
+    close: () => {
+      calls.close += 1;
+    },
   };
   if (withTizen) {
     win.tizen = {
       tvinputdevice: { registerKey: (k) => calls.registered.push(k) },
-      application: { getCurrentApplication: () => ({ exit: () => { calls.exit += 1; } }) },
+      application: {
+        getCurrentApplication: () => ({
+          exit: () => {
+            calls.exit += 1;
+          },
+        }),
+      },
     };
   }
   return { win, calls };
 }
 const press = (calls, keyCode, type = 'keydown') => {
-  const ev = { keyCode, prevented: 0, stopped: 0, preventDefault() { this.prevented += 1; }, stopImmediatePropagation() { this.stopped += 1; } };
+  const ev = {
+    keyCode,
+    prevented: 0,
+    stopped: 0,
+    preventDefault() {
+      this.prevented += 1;
+    },
+    stopImmediatePropagation() {
+      this.stopped += 1;
+    },
+  };
   calls.listeners.filter((l) => l.type === type).forEach((l) => l.fn(ev));
   return ev;
 };
@@ -321,11 +449,23 @@ const press = (calls, keyCode, type = 'keydown') => {
 {
   const { win, calls } = fakeWin('/', true);
   let open = true;
-  const close = { click() { open = false; }, getBoundingClientRect: () => ({ left: 300, top: 100, width: 40, height: 40, right: 340, bottom: 140 }) };
-  const video = { currentTime: 4, duration: 58, paused: false, pause() { this.paused = true; },
-    getBoundingClientRect: () => ({ left: 355, top: 156, right: 1565, bottom: 836 }) };
+  const close = {
+    click() {
+      open = false;
+    },
+    getBoundingClientRect: () => ({ left: 300, top: 100, width: 40, height: 40, right: 340, bottom: 140 }),
+  };
+  const video = {
+    currentTime: 4,
+    duration: 58,
+    paused: false,
+    pause() {
+      this.paused = true;
+    },
+    getBoundingClientRect: () => ({ left: 355, top: 156, right: 1565, bottom: 836 }),
+  };
   win.document.documentElement.contains = () => true;
-  win.document.querySelectorAll = sel => !open ? [] : sel === 'video' ? [video] : sel.includes('e-close-') ? [close] : [];
+  win.document.querySelectorAll = (sel) => (!open ? [] : sel === 'video' ? [video] : sel.includes('e-close-') ? [close] : []);
   T.install(win, 'namava');
   assert.strictEqual(press(calls, 37).stopped, 0, 'let Namava handle arrows');
   press(calls, 19);
@@ -347,18 +487,23 @@ const press = (calls, keyCode, type = 'keydown') => {
 {
   const { win, calls } = fakeWin('/w/1', false);
   const classes = new Set();
-  win.document.documentElement.classList = { add(c) { classes.add(c); }, remove(c) { classes.delete(c); } };
+  win.document.documentElement.classList = {
+    add(c) {
+      classes.add(c);
+    },
+    remove(c) {
+      classes.delete(c);
+    },
+  };
   const rect = (left, top, width, height) => ({ left, top, right: left + width, bottom: top + height, width, height });
   const panel = { opacity: '0' };
-  const button = { tagName: 'BUTTON', textContent: 'Quality', parentElement: panel,
-    getBoundingClientRect: () => rect(1200, 880, 100, 64) };
-  const player = { querySelectorAll: sel => sel === 'button' ? [button] : [] };
+  const button = { tagName: 'BUTTON', textContent: 'Quality', parentElement: panel, getBoundingClientRect: () => rect(1200, 880, 100, 64) };
+  const player = { querySelectorAll: (sel) => (sel === 'button' ? [button] : []) };
   panel.parentElement = player;
-  let video = { parentElement: player, currentTime: 120, duration: 1800,
-    getBoundingClientRect: () => rect(0, 0, 1920, 1080) };
-  win.document.documentElement.contains = el => el === video || el === button || el === player;
-  win.document.querySelectorAll = sel => sel === 'video' ? [video] : sel === 'button' ? [button] : [];
-  win.getComputedStyle = el => ({ opacity: el.opacity || '1', visibility: 'visible', display: 'block' });
+  let video = { parentElement: player, currentTime: 120, duration: 1800, getBoundingClientRect: () => rect(0, 0, 1920, 1080) };
+  win.document.documentElement.contains = (el) => el === video || el === button || el === player;
+  win.document.querySelectorAll = (sel) => (sel === 'video' ? [video] : sel === 'button' ? [button] : []);
+  win.getComputedStyle = (el) => ({ opacity: el.opacity || '1', visibility: 'visible', display: 'block' });
   const tv = T.install(win, 'sheyda');
   assert.strictEqual(tv.readState().controlsShown, false, 'an opacity-zero controls panel is hidden');
   for (let i = 0; i < 4; i++) press(calls, 39);
@@ -380,18 +525,23 @@ const press = (calls, keyCode, type = 'keydown') => {
   const { win, calls } = fakeWin('/w/1', false);
   let clicked;
   const option = (name, left) => ({
-    tagName: 'BUTTON', textContent: name, setAttribute() {}, removeAttribute() {},
-    click() { clicked = name; },
+    tagName: 'BUTTON',
+    textContent: name,
+    setAttribute() {},
+    removeAttribute() {},
+    click() {
+      clicked = name;
+    },
     getBoundingClientRect: () => ({ left, top: 500, right: left + 100, bottom: 580, width: 100, height: 80 }),
   });
   const play = option('Play', 975);
   const quality = option('720p', 1100);
   const close = option('بستن', 700);
   let open = true;
-  const menu = { querySelectorAll: () => [quality, close], contains: el => el === quality || el === close };
+  const menu = { querySelectorAll: () => [quality, close], contains: (el) => el === quality || el === close };
   close.parentElement = quality.parentElement = menu;
-  win.document.documentElement.contains = el => el === play || (open && menu.contains(el));
-  win.document.querySelectorAll = sel => sel.includes('button') ? (open ? [play, quality, close] : [play]) : [];
+  win.document.documentElement.contains = (el) => el === play || (open && menu.contains(el));
+  win.document.querySelectorAll = (sel) => (sel.includes('button') ? (open ? [play, quality, close] : [play]) : []);
   const tv = T.install(win, 'sheyda');
   function arrow() {
     press(calls, 39);
@@ -411,13 +561,14 @@ const press = (calls, keyCode, type = 'keydown') => {
 }
 {
   const { win, calls } = fakeWin('/fa/m/show', false);
-  const tile = (id, part) => ({ textContent: 'فصل ۱ قسمت ' + part, getAttribute: () => '/fa/w/' + id,
-    querySelector: () => null, closest: () => null });
+  const tile = (id, part) => ({ textContent: 'فصل ۱ قسمت ' + part, getAttribute: () => '/fa/w/' + id, querySelector: () => null, closest: () => null });
   const tiles = [tile('first', 1), tile('second', 2)];
-  win.document.querySelectorAll = sel => sel.includes('.videoItem') ? tiles : [];
-  win.document.querySelector = sel => sel === '.interviewTitle' ? { textContent: 'فصل ۱ قسمت ۱' } : {};
-  win.localStorage = { getItem: k => k === 'tvfix.finished' ? '{"first":{"next":"second"}}' : null };
-  win.history.replaceState = (_, __, path) => { win.location.pathname = path; };
+  win.document.querySelectorAll = (sel) => (sel.includes('.videoItem') ? tiles : []);
+  win.document.querySelector = (sel) => (sel === '.interviewTitle' ? { textContent: 'فصل ۱ قسمت ۱' } : {});
+  win.localStorage = { getItem: (k) => (k === 'tvfix.finished' ? '{"first":{"next":"second"}}' : null) };
+  win.history.replaceState = (_, __, path) => {
+    win.location.pathname = path;
+  };
   win.PopStateEvent = class {};
   win.dispatchEvent = () => {};
   T.install(win, 'filimo');
@@ -485,11 +636,25 @@ const press = (calls, keyCode, type = 'keydown') => {
 // Task 1.6: debug client (only when the gateway answers /__dbg/cmd)
 {
   const xhrs = [];
-  function FakeXHR() { this.headers = {}; xhrs.push(this); }
-  FakeXHR.prototype.open = function (method, url) { this.method = method; this.url = url; };
-  FakeXHR.prototype.setRequestHeader = function (k, v) { this.headers[k] = v; };
-  FakeXHR.prototype.send = function (body) { this.body = body; };
-  const answer = (x, status, text) => { x.status = status; x.responseText = text; x.onload(); };
+  function FakeXHR() {
+    this.headers = {};
+    xhrs.push(this);
+  }
+  FakeXHR.prototype.open = function (method, url) {
+    this.method = method;
+    this.url = url;
+  };
+  FakeXHR.prototype.setRequestHeader = function (k, v) {
+    this.headers[k] = v;
+  };
+  FakeXHR.prototype.send = function (body) {
+    this.body = body;
+  };
+  const answer = (x, status, text) => {
+    x.status = status;
+    x.responseText = text;
+    x.onload();
+  };
 
   // off: the probe gets 404, nothing polls
   {
@@ -513,7 +678,14 @@ const press = (calls, keyCode, type = 'keydown') => {
     xhrs.length = 0;
     T.install(win, 'sheyda');
     const probe = xhrs.find((x) => x.url === '/__dbg/cmd');
-    answer(probe, 200, JSON.stringify([{ id: 'a', js: '6 * 7' }, { id: 'b', js: 'throw new Error("boom")' }]));
+    answer(
+      probe,
+      200,
+      JSON.stringify([
+        { id: 'a', js: '6 * 7' },
+        { id: 'b', js: 'throw new Error("boom")' },
+      ])
+    );
     const reports = () => xhrs.filter((x) => x.url === '/__dbg/report' && x.method === 'POST').map((x) => JSON.parse(x.body));
     const a = reports().find((r) => r.id === 'a');
     assert.deepStrictEqual([a.ok, a.value], [true, '42']);
@@ -533,19 +705,34 @@ const press = (calls, keyCode, type = 'keydown') => {
 
 // Filimo watch progress: the watch reply's post address, the player's post format, the credits mark.
 {
-  const reply = { data: { attributes: {
-    uid: 'ep7', serial: { enable: true }, next_part: { uid: 'ep8', enable: true },
-    watch_action: { visit_url: { formAction: '/api/visit/abc', frm_id: 12 }, cast_skip_arr: { cast_s: 2500 } },
-  } } };
-  assert.deepStrictEqual(T.watchInfo(reply), { statUrl: '/api/visit/abc', frmId: 12, movieId: 'ep7', movieType: 'serial', castS: 2500, nextUid: 'ep8', saved: null });
+  const reply = {
+    data: {
+      attributes: {
+        uid: 'ep7',
+        serial: { enable: true },
+        next_part: { uid: 'ep8', enable: true },
+        watch_action: { visit_url: { formAction: '/api/visit/abc', frm_id: 12 }, cast_skip_arr: { cast_s: 2500 } },
+      },
+    },
+  };
+  assert.deepStrictEqual(T.watchInfo(reply), {
+    statUrl: '/api/visit/abc',
+    frmId: 12,
+    movieId: 'ep7',
+    movieType: 'serial',
+    castS: 2500,
+    nextUid: 'ep8',
+    saved: null,
+  });
   assert.strictEqual(T.watchInfo({ data: {} }), null, 'no watch_action');
   assert.strictEqual(T.watchInfo(null), null);
 
   const body = T.statBody({ movieId: 'ep7', movieType: 'serial', frmId: 12 }, { time: 600, buffered: 630, paused: true });
   assert.ok(T.isStatBody(body), 'our body reads as a stat post');
   const params = new URLSearchParams(body);
-  assert.deepStrictEqual(JSON.parse(params.get('data[user_stat]')),
-    [{ current_buffer_length: 630, current_player_time: 600, playing_buffer_time: 0, current_state: 'pause', playertype: 'vjs' }]);
+  assert.deepStrictEqual(JSON.parse(params.get('data[user_stat]')), [
+    { current_buffer_length: 630, current_player_time: 600, playing_buffer_time: 0, current_state: 'pause', playertype: 'vjs' },
+  ]);
   assert.deepStrictEqual([params.get('movie_id'), params.get('movie_type'), params.get('frm-id')], ['ep7', 'serial', '12']);
   assert.strictEqual(T.isStatBody('movie_id=1'), false);
   assert.strictEqual(T.isStatBody(null), false);
@@ -554,8 +741,11 @@ const press = (calls, keyCode, type = 'keydown') => {
   assert.strictEqual(T.nextUnwatched(fin, 'e32'), 'e34', 'follows finished episodes to the first unfinished');
   assert.strictEqual(T.nextUnwatched(fin, 'e34'), null, 'an unfinished episode stays');
   assert.strictEqual(T.nextUnwatched(fin, 'loop'), null, 'a loop ends');
-  assert.strictEqual(T.nextUnwatched({ a: { next: 'b' }, b: { next: 'c' }, c: { next: 'b' } }, 'a'), null,
-    'a chain that enters a cycle has no unwatched episode');
+  assert.strictEqual(
+    T.nextUnwatched({ a: { next: 'b' }, b: { next: 'c' }, c: { next: 'b' } }, 'a'),
+    null,
+    'a chain that enters a cycle has no unwatched episode'
+  );
   assert.strictEqual(T.nextUnwatched(null, 'e32'), null);
   assert.deepStrictEqual(Object.keys(T.pruneFinished(fin, 2)).sort(), ['e33', 'loop'], 'keeps the newest');
 
@@ -575,30 +765,59 @@ const press = (calls, keyCode, type = 'keydown') => {
   const store = {};
   const events = {};
   const video = {
-    tagName: 'VIDEO', duration: 1000, currentTime: 100, paused: true,
+    tagName: 'VIDEO',
+    duration: 1000,
+    currentTime: 100,
+    paused: true,
     getBoundingClientRect: () => ({ left: 0, top: 0, right: 1920, bottom: 1080, width: 1920, height: 1080 }),
   };
   win.location.origin = 'http://gw';
-  win.localStorage = { getItem: k => store[k], setItem: (k, v) => { store[k] = v; }, removeItem: k => delete store[k] };
-  win.document.addEventListener = (type, fn) => { events[type] = fn; };
-  win.document.documentElement.contains = el => el === video;
-  win.document.querySelectorAll = sel => sel === 'video' ? [video] : [];
+  win.localStorage = {
+    getItem: (k) => store[k],
+    setItem: (k, v) => {
+      store[k] = v;
+    },
+    removeItem: (k) => delete store[k],
+  };
+  win.document.addEventListener = (type, fn) => {
+    events[type] = fn;
+  };
+  win.document.documentElement.contains = (el) => el === video;
+  win.document.querySelectorAll = (sel) => (sel === 'video' ? [video] : []);
   win.XMLHttpRequest = class {
-    open(method, url) { this.method = method; this.url = url; }
-    addEventListener(type, fn) { this[type] = fn; }
+    open(method, url) {
+      this.method = method;
+      this.url = url;
+    }
+    addEventListener(type, fn) {
+      this[type] = fn;
+    }
     setRequestHeader() {}
-    send(body) { this.body = body; requests.push(this); }
-    answer(response) { this.response = response; this.status = 200; this.load(); }
+    send(body) {
+      this.body = body;
+      requests.push(this);
+    }
+    answer(response) {
+      this.response = response;
+      this.status = 200;
+      this.load();
+    }
   };
   const p = T.install(win, 'filimo').progress;
   function watch(uid) {
     const x = new win.XMLHttpRequest();
     x.open('GET', '/__w/partner/TV/watch/uid/' + uid);
     x.send();
-    return () => x.answer({ data: { uid, next_part: { enable: true, uid: uid + '-next' },
-      watch_action: { visit_url: { formAction: '/stat/' + uid }, cast_skip_arr: { cast_s: 950 } } } });
+    return () =>
+      x.answer({
+        data: {
+          uid,
+          next_part: { enable: true, uid: uid + '-next' },
+          watch_action: { visit_url: { formAction: '/stat/' + uid }, cast_skip_arr: { cast_s: 950 } },
+        },
+      });
   }
-  const posts = () => requests.filter(r => r.method === 'POST');
+  const posts = () => requests.filter((r) => r.method === 'POST');
   const finished = () => JSON.parse(store['tvfix.finished'] || '{}');
   watch('ep1')();
   events.pause({ target: video });
@@ -628,7 +847,7 @@ const press = (calls, keyCode, type = 'keydown') => {
   events.pause({ target: video });
   assert.strictEqual(posts().at(-1).url, 'http://gw/__w/stat/ep2/again');
   win.document.hidden = true;
-  win.document.querySelector = sel => sel === 'video' ? video : null;
+  win.document.querySelector = (sel) => (sel === 'video' ? video : null);
   video.getBoundingClientRect = () => ({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 });
   video.currentTime = 307;
   events.visibilitychange();

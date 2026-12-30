@@ -21,7 +21,9 @@ function conf(name) {
   try {
     const m = fs.readFileSync(path.join(__dirname, '..', 'config.local.sh'), 'utf8').match(new RegExp('^' + name + '=([^\\s#]+)', 'm'));
     return m ? m[1] : '';
-  } catch { return ''; }
+  } catch {
+    return '';
+  }
 }
 
 async function main() {
@@ -35,13 +37,25 @@ async function main() {
   const waiting = new Map();
   ws.onmessage = (m) => {
     const msg = JSON.parse(m.data);
-    if (msg.id && waiting.has(msg.id)) { waiting.get(msg.id)(msg); waiting.delete(msg.id); }
+    if (msg.id && waiting.has(msg.id)) {
+      waiting.get(msg.id)(msg);
+      waiting.delete(msg.id);
+    }
   };
-  const send = (method, params = {}) => new Promise((resolve) => {
-    const n = ++id; waiting.set(n, resolve); ws.send(JSON.stringify({ id: n, method, params }));
+  const send = (method, params = {}) =>
+    new Promise((resolve) => {
+      const n = ++id;
+      waiting.set(n, resolve);
+      ws.send(JSON.stringify({ id: n, method, params }));
+    });
+  await new Promise((r, j) => {
+    ws.onopen = r;
+    ws.onerror = j;
   });
-  await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
-  const timer = setTimeout(() => { console.error('timeout'); process.exit(1); }, 20000);
+  const timer = setTimeout(() => {
+    console.error('timeout');
+    process.exit(1);
+  }, 20000);
   if (cmd === 'accept') {
     await send('Page.enable');
     const r = await send('Page.handleJavaScriptDialog', { accept: true });
@@ -78,4 +92,8 @@ async function main() {
   ws.close();
 }
 module.exports = { appPage };
-if (require.main === module) main().catch((e) => { console.error(e.message); process.exit(1); });
+if (require.main === module)
+  main().catch((e) => {
+    console.error(e.message);
+    process.exit(1);
+  });

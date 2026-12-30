@@ -5,8 +5,18 @@
 'use strict';
 (function () {
   var KEYS = {
-    Back: 10009, Enter: 13, Left: 37, Up: 38, Right: 39, Down: 40,
-    MediaPlayPause: 10252, MediaPlay: 415, MediaPause: 19, MediaStop: 413, MediaRewind: 412, MediaFastForward: 417
+    Back: 10009,
+    Enter: 13,
+    Left: 37,
+    Up: 38,
+    Right: 39,
+    Down: 40,
+    MediaPlayPause: 10252,
+    MediaPlay: 415,
+    MediaPause: 19,
+    MediaStop: 413,
+    MediaRewind: 412,
+    MediaFastForward: 417,
   };
   var DIRS = { 37: 'left', 38: 'up', 39: 'right', 40: 'down' };
   var MEDIA = [KEYS.MediaPlayPause, KEYS.MediaPlay, KEYS.MediaPause, KEYS.MediaStop, KEYS.MediaRewind, KEYS.MediaFastForward];
@@ -75,7 +85,10 @@
     if (action.do === 'play') video.play();
     else if (action.do === 'pause') video.pause();
     else if (action.do === 'seek') video.currentTime = seekTarget(video.currentTime, video.duration, action.delta);
-    else if (action.do === 'stop') { video.pause(); goBack(); }
+    else if (action.do === 'stop') {
+      video.pause();
+      goBack();
+    }
   }
 
   // Ordered exit attempts. The launcher sits one history entry before the first gateway page and
@@ -108,13 +121,25 @@
       var dy = p.y - c.y;
       var primary;
       var cross;
-      if (dir === 'left') { primary = -dx; cross = dy; }
-      else if (dir === 'right') { primary = dx; cross = dy; }
-      else if (dir === 'up') { primary = -dy; cross = dx; }
-      else { primary = dy; cross = dx; }
+      if (dir === 'left') {
+        primary = -dx;
+        cross = dy;
+      } else if (dir === 'right') {
+        primary = dx;
+        cross = dy;
+      } else if (dir === 'up') {
+        primary = -dy;
+        cross = dx;
+      } else {
+        primary = dy;
+        cross = dx;
+      }
       if (!(primary > 0)) continue;
       var score = primary + 2 * Math.abs(cross);
-      if (score < bestScore) { bestScore = score; best = i; }
+      if (score < bestScore) {
+        bestScore = score;
+        best = i;
+      }
     }
     return best;
   }
@@ -136,16 +161,24 @@
   }
 
   var KEYBOARD = '.tvfix-search .keyControlWrapper ul.selectableRow';
-  var KEYBOARD_CSS = [
-    KEYBOARD + ' { display: grid; gap: 10px; width: 900px; margin: 14px auto 0; padding: 0; list-style: none; }',
-    KEYBOARD + ':nth-of-type(1) { grid-template-columns: repeat(11, 1fr); grid-auto-rows: 64px; direction: rtl; font-size: 32px; }',
-    KEYBOARD + ':nth-of-type(2), ' + KEYBOARD + ':nth-of-type(3) { grid-template-columns: repeat(10, 1fr); grid-auto-rows: 56px; direction: ltr; font-size: 26px; }',
-    KEYBOARD + ' li { display: block; margin: 0; padding: 0; }',
-    KEYBOARD + ' button { width: 100%; height: 100%; margin: 0; padding: 0; border-radius: 10px; background-color: #2c2c2c; color: #eee; display: flex; align-items: center; justify-content: center; }',
-    KEYBOARD + ' button span { font-size: inherit; color: inherit; }',
-    KEYBOARD + ' button.activeItem { background-color: #fdb913 !important; color: #111 !important; transform: scale(1.08); }',
-    KEYBOARD + ' .backSpaceButton, ' + KEYBOARD + ' .spaceButton { background-size: 40% !important; background-repeat: no-repeat !important; background-position: center !important; }'
-  ].join('\n') + '\n';
+  var KEYBOARD_CSS =
+    [
+      KEYBOARD + ' { display: grid; gap: 10px; width: 900px; margin: 14px auto 0; padding: 0; list-style: none; }',
+      KEYBOARD + ':nth-of-type(1) { grid-template-columns: repeat(11, 1fr); grid-auto-rows: 64px; direction: rtl; font-size: 32px; }',
+      KEYBOARD +
+        ':nth-of-type(2), ' +
+        KEYBOARD +
+        ':nth-of-type(3) { grid-template-columns: repeat(10, 1fr); grid-auto-rows: 56px; direction: ltr; font-size: 26px; }',
+      KEYBOARD + ' li { display: block; margin: 0; padding: 0; }',
+      KEYBOARD +
+        ' button { width: 100%; height: 100%; margin: 0; padding: 0; border-radius: 10px; background-color: #2c2c2c; color: #eee; display: flex; align-items: center; justify-content: center; }',
+      KEYBOARD + ' button span { font-size: inherit; color: inherit; }',
+      KEYBOARD + ' button.activeItem { background-color: #fdb913 !important; color: #111 !important; transform: scale(1.08); }',
+      KEYBOARD +
+        ' .backSpaceButton, ' +
+        KEYBOARD +
+        ' .spaceButton { background-size: 40% !important; background-repeat: no-repeat !important; background-position: center !important; }',
+    ].join('\n') + '\n';
 
   // Arrow inside the search keyboard. keys: the key elements; rowOf(key): its row element.
   // 'moved' (ours), 'edge' (nothing that way, swallow), 'out' (Up above the top row or Down below
@@ -161,7 +194,13 @@
       var r = k.getBoundingClientRect(); // Left/Right never leave the line (T must not jump to غ)
       return r.top < mid && r.bottom > mid;
     });
-    var i = nextFocus(box, others.map(function (k) { return k.getBoundingClientRect(); }), dir);
+    var i = nextFocus(
+      box,
+      others.map(function (k) {
+        return k.getBoundingClientRect();
+      }),
+      dir
+    );
     if (i < 0) return dir === 'up' || dir === 'down' ? 'out' : 'edge';
     moveActive(cur, others[i], rowOf, keys);
     return 'moved';
@@ -178,7 +217,9 @@
       cur.classList.remove('activeItem');
       if (from) from.classList.remove('activeRow');
       to.classList.add('activeRow');
-      keys.forEach(function (k) { if (rowOf(k) === to) k.classList.remove('lastActive'); });
+      keys.forEach(function (k) {
+        if (rowOf(k) === to) k.classList.remove('lastActive');
+      });
     }
     next.classList.add('activeItem', 'lastActive');
   }
@@ -200,7 +241,9 @@
   }
   // "s:e" from a title like "فصل ۱ قسمت ۲۳" (season optional), or null.
   function episodeNumbers(text) {
-    var t = String(text || '').replace(/[۰-۹]/g, function (d) { return String(d.charCodeAt(0) - 0x6f0); });
+    var t = String(text || '').replace(/[۰-۹]/g, function (d) {
+      return String(d.charCodeAt(0) - 0x6f0);
+    });
     var e = /قسمت\s*(\d+)/.exec(t);
     if (!e) return null;
     var s = /فصل\s*(\d+)/.exec(t);
@@ -265,10 +308,13 @@
     var cast = w.watch_action.cast_skip_arr || {};
     var next = w.next_part || {};
     return {
-      statUrl: visit.formAction, frmId: visit.frm_id, movieId: w.uid,
+      statUrl: visit.formAction,
+      frmId: visit.frm_id,
+      movieId: w.uid,
       movieType: w.serial && w.serial.enable ? 'serial' : 'film',
-      castS: Number(cast.cast_s) || 0, nextUid: next.enable && next.uid ? next.uid : null,
-      saved: w.watch_action.last_watch_position || null
+      castS: Number(cast.cast_s) || 0,
+      nextUid: next.enable && next.uid ? next.uid : null,
+      saved: w.watch_action.last_watch_position || null,
     };
   }
 
@@ -279,13 +325,18 @@
   // The post body, in the player's own format.
   function statBody(info, stat) {
     var one = {
-      current_buffer_length: stat.buffered || stat.time, current_player_time: stat.time,
-      playing_buffer_time: 0, current_state: stat.paused ? 'pause' : 'play', playertype: 'vjs'
+      current_buffer_length: stat.buffered || stat.time,
+      current_player_time: stat.time,
+      playing_buffer_time: 0,
+      current_state: stat.paused ? 'pause' : 'play',
+      playertype: 'vjs',
     };
-    return ['data%5Buser_stat%5D=' + encodeURIComponent(JSON.stringify([one])),
+    return [
+      'data%5Buser_stat%5D=' + encodeURIComponent(JSON.stringify([one])),
       'movie_id=' + encodeURIComponent(info.movieId || ''),
       'movie_type=' + encodeURIComponent(info.movieType || ''),
-      'frm-id=' + encodeURIComponent(info.frmId == null ? '' : info.frmId)].join('&');
+      'frm-id=' + encodeURIComponent(info.frmId == null ? '' : info.frmId),
+    ].join('&');
   }
 
   // Episodes that reached their credits on this TV, as { uid: { next, at } } in localStorage.
@@ -303,9 +354,13 @@
   }
   // Keeps the newest max entries.
   function pruneFinished(finished, max) {
-    var uids = Object.keys(finished || {}).sort(function (x, y) { return finished[y].at - finished[x].at; });
+    var uids = Object.keys(finished || {}).sort(function (x, y) {
+      return finished[y].at - finished[x].at;
+    });
     var out = {};
-    uids.slice(0, max).forEach(function (u) { out[u] = finished[u]; });
+    uids.slice(0, max).forEach(function (u) {
+      out[u] = finished[u];
+    });
     return out;
   }
 
@@ -318,8 +373,8 @@
   }
 
   // Per-site selectors. Start values; Task 3.3 tunes them on the TV.
-  var FOCUSABLE = '[role=button],[role=menuitem],[role=menuitemradio],[role=option],[role=tab],' +
-    '.vjs-control,.vjs-menu-item,button,a[href],input,select,textarea';
+  var FOCUSABLE =
+    '[role=button],[role=menuitem],[role=menuitemradio],[role=option],[role=tab],' + '.vjs-control,.vjs-menu-item,button,a[href],input,select,textarea';
   var ADAPTERS = {
     filimo: {
       // Filimo's own Back leaves the player even with its subtitle menu open (chunk 6, keyCode
@@ -355,16 +410,18 @@
       css: KEYBOARD_CSS,
       focusable: FOCUSABLE,
       playButton: null,
-      progress: true
+      progress: true,
     },
     namava: {
       // Namava handles arrows and OK with its own spatial navigation.
       // Trailers open over the current page and have a focusable close button.
       overlay: ['.focusable[class*="e-close-"]'],
-      closeOverlay: function (el) { if (el) el.click(); },
+      closeOverlay: function (el) {
+        if (el) el.click();
+      },
       dialogPlayer: true,
       fallback: false,
-      focusable: '.focusable'
+      focusable: '.focusable',
     },
     sheyda: {
       overlay: ['[role=dialog]', '[aria-modal=true]'],
@@ -384,9 +441,10 @@
       // too small on a 1920x1080 TV. 20px scales all text and spacing by 125%; the side-menu labels
       // then wrap, so keep them on one line.
       // While scrubbing, the player's purple button ring (a border) would be a second focus.
-      css: 'html { font-size: 20px !important; }\nnav a, nav a * { white-space: nowrap !important; }\n' +
-        'html.tvfix-scrubbing button { border-color: transparent !important; }\n'
-    }
+      css:
+        'html { font-size: 20px !important; }\nnav a, nav a * { white-space: nowrap !important; }\n' +
+        'html.tvfix-scrubbing button { border-color: transparent !important; }\n',
+    },
   };
   var MEDIA_NAMES = ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaRewind', 'MediaFastForward'];
   var VERSION = '0.2.1';
@@ -398,17 +456,21 @@
   var DEBUG_POLL_MS = 1000;
   var DEBUG_VALUE_MAX = 200 * 1024;
   var SNAPSHOT_MAX = 5 * 1024 * 1024;
-  var RING = 'outline: 4px solid #fff !important; outline-offset: 3px !important; ' +
-    'box-shadow: 0 0 0 8px rgba(0,0,0,.55) !important;';
+  var RING = 'outline: 4px solid #fff !important; outline-offset: 3px !important; ' + 'box-shadow: 0 0 0 8px rgba(0,0,0,.55) !important;';
 
   // A video.js menu closes when its lock class goes; anything else gets an Escape key.
   function closeOverlayDefault(el, win) {
     if (!el) return;
-    if (el.classList && el.classList.contains('vjs-lock-showing')) { el.classList.remove('vjs-lock-showing'); return; }
+    if (el.classList && el.classList.contains('vjs-lock-showing')) {
+      el.classList.remove('vjs-lock-showing');
+      return;
+    }
     try {
       var target = win.document.activeElement || el;
       target.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-    } catch (e) { /* old engine */ }
+    } catch (e) {
+      /* old engine */
+    }
   }
 
   function toArray(list) {
@@ -506,7 +568,9 @@
 
     function endScrub() {
       var marked = toArray(doc.querySelectorAll('[data-tvfix-scrub]'));
-      marked.forEach(function (el) { el.removeAttribute('data-tvfix-scrub'); });
+      marked.forEach(function (el) {
+        el.removeAttribute('data-tvfix-scrub');
+      });
       if (doc.documentElement.classList) doc.documentElement.classList.remove('tvfix-scrubbing');
       scrubVideo = null;
       scrubStreak = 0;
@@ -524,7 +588,9 @@
       // The player shows its bar on mouse movement and hides it again after a few seconds.
       try {
         v.parentElement.dispatchEvent(new win.MouseEvent('mousemove', { bubbles: true, clientX: win.innerWidth / 2, clientY: win.innerHeight / 2 }));
-      } catch (e) { /* old engine */ }
+      } catch (e) {
+        /* old engine */
+      }
       var bar = findTimeline(v);
       if (bar) bar.setAttribute('data-tvfix-scrub', '');
     }
@@ -532,11 +598,18 @@
     function readState() {
       var v = findVideo();
       return {
-        site: site, pathname: win.location.pathname, search: win.location.search,
-        overlayOpen: !!findOverlay(), hasVideo: !!v, paused: v ? !!v.paused : false, fixFocus: fixFocus,
+        site: site,
+        pathname: win.location.pathname,
+        search: win.location.search,
+        overlayOpen: !!findOverlay(),
+        hasVideo: !!v,
+        paused: v ? !!v.paused : false,
+        fixFocus: fixFocus,
         noFallback: adapter.fallback === false,
-        scrub: !!adapter.scrub, seekable: !!v && isFinite(v.duration) && v.duration > 0,
-        scrubbing: !!scrubVideo && scrubVideo === v, controlsShown: adapter.scrub ? controlsShown(v) : true
+        scrub: !!adapter.scrub,
+        seekable: !!v && isFinite(v.duration) && v.duration > 0,
+        scrubbing: !!scrubVideo && scrubVideo === v,
+        controlsShown: adapter.scrub ? controlsShown(v) : true,
       };
     }
 
@@ -546,7 +619,9 @@
       if (dialog) return adapter.closeOverlay(dialog, win);
       var nav = win.navigation;
       if (adapter.episodes && nav && nav.currentEntry && nav.entries) {
-        var urls = nav.entries().map(function (en) { return en.url; });
+        var urls = nav.entries().map(function (en) {
+          return en.url;
+        });
         return win.history.go(-playerBackSteps(urls, nav.currentEntry.index));
       }
       win.history.back();
@@ -557,7 +632,7 @@
       var plan = exitPlan({
         hasTizen: !!(win.tizen && win.tizen.application),
         navIndex: nav && nav.currentEntry ? nav.currentEntry.index : undefined,
-        historyLength: win.history.length
+        historyLength: win.history.length,
       });
       var i = 0;
       // Each later attempt runs only if the page is still alive EXIT_STEP_MS after the one before.
@@ -568,7 +643,9 @@
           if (step.how === 'tizen') win.tizen.application.getCurrentApplication().exit();
           else if (step.how === 'history') win.history.go(step.delta);
           else win.close();
-        } catch (e) { /* try the next way */ }
+        } catch (e) {
+          /* try the next way */
+        }
         win.setTimeout(next, EXIT_STEP_MS);
       }
       next();
@@ -577,8 +654,18 @@
     function setFocus(el) {
       if (focused && focused !== el && focused.removeAttribute) focused.removeAttribute('data-tvfix-focus');
       el.setAttribute('data-tvfix-focus', '');
-      try { el.focus(); } catch (e) { /* not focusable */ }
-      if (el.scrollIntoView) { try { el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e2) { /* old engine */ } }
+      try {
+        el.focus();
+      } catch (e) {
+        /* not focusable */
+      }
+      if (el.scrollIntoView) {
+        try {
+          el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        } catch (e2) {
+          /* old engine */
+        }
+      }
       focused = el;
       fixFocus = true;
     }
@@ -586,7 +673,11 @@
     function leaveFixFocus() {
       if (focused && focused.removeAttribute) {
         focused.removeAttribute('data-tvfix-focus');
-        try { focused.blur(); } catch (e) { /* gone */ }
+        try {
+          focused.blur();
+        } catch (e) {
+          /* gone */
+        }
       }
       focused = null;
       fixFocus = false;
@@ -633,15 +724,21 @@
       var sy = win.scrollY;
       var scrollsBefore = scrolls;
       var classMutations = 0;
-      var mo = new win.MutationObserver(function (records) { classMutations += records.length; });
-      try { mo.observe(doc.documentElement, { attributes: true, attributeFilter: ['class'], subtree: true }); } catch (e) { /* no root */ }
+      var mo = new win.MutationObserver(function (records) {
+        classMutations += records.length;
+      });
+      try {
+        mo.observe(doc.documentElement, { attributes: true, attributeFilter: ['class'], subtree: true });
+      } catch (e) {
+        /* no root */
+      }
       win.setTimeout(function () {
         if (mo.takeRecords) classMutations += mo.takeRecords().length;
         mo.disconnect();
         var seen = {
           classMutations: classMutations,
           activeChanged: doc.activeElement !== before,
-          scrolled: scrolls !== scrollsBefore || win.scrollX !== sx || win.scrollY !== sy
+          scrolled: scrolls !== scrollsBefore || win.scrollX !== sx || win.scrollY !== sy,
         };
         if (!shouldFallback(seen) || seq !== arrowSequence || scope !== focusScope()) return;
         var el = pick(startRect(), dir, scope);
@@ -654,7 +751,10 @@
       if (what === 'close-overlay') return adapter.closeOverlay(findOverlay(), win);
       if (what === 'exit') return exitApp();
       if (what === 'back') return goBack();
-      if (what === 'click') { if (focused) focused.click(); return; }
+      if (what === 'click') {
+        if (focused) focused.click();
+        return;
+      }
       if (what === 'play' || what === 'pause' || what === 'seek' || what === 'stop') {
         var btn = adapter.playButton && (what === 'play' || what === 'pause') ? doc.querySelector(adapter.playButton) : null;
         if (btn) return btn.click();
@@ -673,8 +773,16 @@
         var scope = focusScope();
         if (code === KEYS.Back || !scope || !scope.contains(focused) || !visible(focused) || focused.disabled) leaveFixFocus();
       }
-      if (scrubVideo && (code === KEYS.Back || code === KEYS.MediaStop || scrubVideo !== findVideo() ||
-          !isFinite(scrubVideo.duration) || !(scrubVideo.duration > 0) || findOverlay())) endScrub();
+      if (
+        scrubVideo &&
+        (code === KEYS.Back ||
+          code === KEYS.MediaStop ||
+          scrubVideo !== findVideo() ||
+          !isFinite(scrubVideo.duration) ||
+          !(scrubVideo.duration > 0) ||
+          findOverlay())
+      )
+        endScrub();
       // Leaving the player removes the video without a pause event: save the position first.
       if (adapter.progress && (code === KEYS.Back || code === KEYS.MediaStop)) {
         var pv = findVideo();
@@ -682,7 +790,9 @@
       }
       if (adapter.keyboardNav && DIRS[code]) {
         var keys = toArray(doc.querySelectorAll(adapter.keyboardKeys));
-        var res = adapter.keyboardNav(doc, DIRS[code], keys, function (k) { return k.closest('ul'); });
+        var res = adapter.keyboardNav(doc, DIRS[code], keys, function (k) {
+          return k.closest('ul');
+        });
         if (res === 'moved' || res === 'edge') {
           e.preventDefault();
           e.stopImmediatePropagation();
@@ -761,7 +871,11 @@
     var retries = 0;
     var retryTimer = null;
     var keysThisVisit = 0; // any key on the page means the viewer took over: no restore
-    try { win.localStorage.removeItem('tvfix.episodes'); } catch (e) { /* storage off */ } // old memory
+    try {
+      win.localStorage.removeItem('tvfix.episodes');
+    } catch (e) {
+      /* storage off */
+    } // old memory
     function episodeTiles() {
       return toArray(doc.querySelectorAll(adapter.episodes.tiles)).filter(function (t) {
         return adapter.episodes.episode.test(t.textContent || '');
@@ -797,7 +911,9 @@
       try {
         arrivedFrom = win.sessionStorage.getItem(LAST_PATH_KEY);
         win.sessionStorage.setItem(LAST_PATH_KEY, path);
-      } catch (e) { arrivedFrom = null; }
+      } catch (e) {
+        arrivedFrom = null;
+      }
     }
     // Swap the page to another episode without a new history entry; Filimo's router reads the URL
     // on popstate and loads that episode (checked in Chrome, 2026-12-06).
@@ -805,7 +921,9 @@
       var path = win.location.pathname.replace(/\/m\/[^\/?#]+/, '/m/' + uid);
       win.history.replaceState(win.history.state, '', path + win.location.search);
       var ev;
-      try { ev = new win.PopStateEvent('popstate', { state: win.history.state }); } catch (e) {
+      try {
+        ev = new win.PopStateEvent('popstate', { state: win.history.state });
+      } catch (e) {
         ev = doc.createEvent('Event');
         ev.initEvent('popstate', false, false);
       }
@@ -816,8 +934,15 @@
       var cur = doc.querySelector('.activeItem');
       var page = filimoRoute(win.location.pathname);
       var title = doc.querySelector(adapter.episodes.title);
-      var i = pageEpisode(page && page.uid, tiles.map(tileUid), title && title.textContent,
-        tiles.map(function (t) { var h = t.querySelector('.faTitle'); return h ? h.textContent : t.textContent; }));
+      var i = pageEpisode(
+        page && page.uid,
+        tiles.map(tileUid),
+        title && title.textContent,
+        tiles.map(function (t) {
+          var h = t.querySelector('.faTitle');
+          return h ? h.textContent : t.textContent;
+        })
+      );
       if (!cur || keysThisVisit > 0 || i < 0) return;
       // A series link can name the show while its title and Play button name an episode.
       // Wait until the new page has settled before relying on the title.
@@ -838,7 +963,11 @@
       var path = win.location.pathname;
       if (path !== visitPath) {
         watchRow(null);
-        visitPath = path; notePath(path); restoreState = 'idle'; retries = 0; keysThisVisit = 0;
+        visitPath = path;
+        notePath(path);
+        restoreState = 'idle';
+        retries = 0;
+        keysThisVisit = 0;
       }
       if (restoreState !== 'idle' || !adapter.episodes.page.test(path)) return;
       var tiles = episodeTiles();
@@ -859,7 +988,10 @@
       if (!doc.querySelector('.activeItem')) {
         if (retryTimer === null && retries < RETRY_MAX) {
           retries += 1;
-          retryTimer = win.setTimeout(function () { retryTimer = null; checkRestore(); }, RETRY_MS);
+          retryTimer = win.setTimeout(function () {
+            retryTimer = null;
+            checkRestore();
+          }, RETRY_MS);
         }
         return;
       }
@@ -882,18 +1014,27 @@
     // Debug channel, only when the gateway runs with TVFIX_DEBUG=1 (it answers 404 otherwise).
     // Errors seen before the probe answers wait in dbgEarly.
     function dbgSend(obj) {
-      if (!dbgOn) { if (dbgEarly.length < 50) dbgEarly.push(obj); return; }
+      if (!dbgOn) {
+        if (dbgEarly.length < 50) dbgEarly.push(obj);
+        return;
+      }
       try {
         var x = new win.XMLHttpRequest();
         x.open('POST', '/__dbg/report');
         x.setRequestHeader('content-type', 'application/json');
         x.send(JSON.stringify(obj));
-      } catch (e) { /* gateway gone */ }
+      } catch (e) {
+        /* gateway gone */
+      }
     }
 
     function stringify(v, max) {
       var out;
-      try { out = JSON.stringify(v); } catch (e) { out = String(v); }
+      try {
+        out = JSON.stringify(v);
+      } catch (e) {
+        out = String(v);
+      }
       if (out === undefined) out = 'undefined';
       return out.length > max ? out.slice(0, max) : out;
     }
@@ -906,19 +1047,36 @@
         var css = [];
         toArray(doc.styleSheets).forEach(function (sheet) {
           if (sheet.href) return;
-          try { css.push(toArray(sheet.cssRules).map(function (r) { return r.cssText; }).join('\n')); } catch (e) { /* cross-origin */ }
+          try {
+            css.push(
+              toArray(sheet.cssRules)
+                .map(function (r) {
+                  return r.cssText;
+                })
+                .join('\n')
+            );
+          } catch (e) {
+            /* cross-origin */
+          }
         });
         var root = doc.documentElement.cloneNode(true);
-        toArray(root.querySelectorAll('script,style')).forEach(function (el) { el.parentNode.removeChild(el); });
+        toArray(root.querySelectorAll('script,style')).forEach(function (el) {
+          el.parentNode.removeChild(el);
+        });
         var st = doc.createElement('style');
         st.textContent = css.join('\n');
         var head = root.querySelector('head') || root;
         head.appendChild(st);
         html = root.outerHTML;
-      } catch (e2) { html = ''; }
+      } catch (e2) {
+        html = '';
+      }
       return {
-        url: win.location.href, innerWidth: win.innerWidth, innerHeight: win.innerHeight,
-        devicePixelRatio: win.devicePixelRatio || 1, html: html
+        url: win.location.href,
+        innerWidth: win.innerWidth,
+        innerHeight: win.innerHeight,
+        devicePixelRatio: win.devicePixelRatio || 1,
+        html: html,
       };
     }
 
@@ -932,16 +1090,30 @@
       if (cmd.js === 'snapshot') return reply(true, snapshot());
       try {
         var v = (0, eval)(cmd.js);
-        if (v && typeof v.then === 'function') v.then(function (x) { reply(true, x); }, function (err) { reply(false, err); });
+        if (v && typeof v.then === 'function')
+          v.then(
+            function (x) {
+              reply(true, x);
+            },
+            function (err) {
+              reply(false, err);
+            }
+          );
         else reply(true, v);
-      } catch (err) { reply(false, err); }
+      } catch (err) {
+        reply(false, err);
+      }
     }
 
     function pollDebug() {
       var x = new win.XMLHttpRequest();
       x.open('GET', '/__dbg/cmd');
       x.onload = function () {
-        if (x.status !== 200) { dbgOn = false; dbgEarly = []; return; }
+        if (x.status !== 200) {
+          dbgOn = false;
+          dbgEarly = [];
+          return;
+        }
         if (!dbgOn) {
           dbgOn = true;
           var early = dbgEarly;
@@ -949,11 +1121,17 @@
           early.forEach(dbgSend);
         }
         var cmds = [];
-        try { cmds = JSON.parse(x.responseText); } catch (e) { /* ignore */ }
+        try {
+          cmds = JSON.parse(x.responseText);
+        } catch (e) {
+          /* ignore */
+        }
         cmds.forEach(runCommand);
         win.setTimeout(pollDebug, DEBUG_POLL_MS);
       };
-      x.onerror = function () { if (dbgOn) win.setTimeout(pollDebug, DEBUG_POLL_MS); };
+      x.onerror = function () {
+        if (dbgOn) win.setTimeout(pollDebug, DEBUG_POLL_MS);
+      };
       x.send();
     }
 
@@ -961,7 +1139,11 @@
     // here are the site's own; every post address is kept as a gateway path (/__w/..., /__a/...).
     var LOG_KEY = 'tvfix.progressLog'; // localStorage: survives a reload or an app restart
     var progress = { info: null, watchUid: null, statUrl: null, used: {}, credits: false, hiddenAt: 0, last: null, log: [] };
-    try { progress.log = JSON.parse(win.localStorage.getItem(LOG_KEY)) || []; } catch (e) { progress.log = []; }
+    try {
+      progress.log = JSON.parse(win.localStorage.getItem(LOG_KEY)) || [];
+    } catch (e) {
+      progress.log = [];
+    }
     function gatewayPath(url) {
       var u = String(url || '');
       if (u.indexOf(win.location.origin) === 0) u = u.slice(win.location.origin.length);
@@ -973,12 +1155,20 @@
     }
     function replyJson(x) {
       if (x.response && typeof x.response === 'object') return x.response;
-      try { return JSON.parse(x.responseText); } catch (e) { return null; }
+      try {
+        return JSON.parse(x.responseText);
+      } catch (e) {
+        return null;
+      }
     }
     function noteProgress(what) {
       progress.log.push(new Date().toISOString().slice(11, 19) + ' ' + what);
       if (progress.log.length > 60) progress.log.shift();
-      try { win.localStorage.setItem(LOG_KEY, JSON.stringify(progress.log)); } catch (e) { /* storage off */ }
+      try {
+        win.localStorage.setItem(LOG_KEY, JSON.stringify(progress.log));
+      } catch (e) {
+        /* storage off */
+      }
       if (dbgOn) dbgSend({ type: 'progress', what: what });
     }
     // Filimo ignores a post that runs ahead of the last one faster than real time (posting the
@@ -986,10 +1176,18 @@
     var FINISHED_KEY = 'tvfix.finished';
     var FINISHED_MAX = 100;
     function readFinished() {
-      try { return JSON.parse(win.localStorage.getItem(FINISHED_KEY)) || {}; } catch (e) { return {}; }
+      try {
+        return JSON.parse(win.localStorage.getItem(FINISHED_KEY)) || {};
+      } catch (e) {
+        return {};
+      }
     }
     function writeFinished(map) {
-      try { win.localStorage.setItem(FINISHED_KEY, JSON.stringify(pruneFinished(map, FINISHED_MAX))); } catch (e) { /* storage off */ }
+      try {
+        win.localStorage.setItem(FINISHED_KEY, JSON.stringify(pruneFinished(map, FINISHED_MAX)));
+      } catch (e) {
+        /* storage off */
+      }
     }
     function onPlayer(uid) {
       var route = filimoRoute(win.location.pathname);
@@ -1006,7 +1204,11 @@
       if (p.last && p.last.t === t && now - p.last.at < 3000) return; // pause and hide together
       p.last = { t: t, at: now };
       var buffered = 0;
-      try { if (v.buffered.length) buffered = v.buffered.end(v.buffered.length - 1); } catch (e) { /* none */ }
+      try {
+        if (v.buffered.length) buffered = v.buffered.end(v.buffered.length - 1);
+      } catch (e) {
+        /* none */
+      }
       var body = statBody(p.info, { time: t, buffered: buffered, paused: v.paused });
       var url = win.location.origin + p.statUrl;
       p.used[p.statUrl] = true;
@@ -1014,7 +1216,9 @@
       if (beacon && win.navigator.sendBeacon) {
         try {
           if (win.navigator.sendBeacon(url, new win.Blob([body], { type: 'application/x-www-form-urlencoded; charset=UTF-8' }))) return;
-        } catch (e) { /* fall through to XHR */ }
+        } catch (e) {
+          /* fall through to XHR */
+        }
       }
       var x = new win.XMLHttpRequest();
       x.open('POST', url);
@@ -1035,7 +1239,10 @@
       progress.used = {};
       progress.statUrl = gatewayPath(info.statUrl);
       var map = readFinished();
-      if (map[info.movieId]) { delete map[info.movieId]; writeFinished(map); }
+      if (map[info.movieId]) {
+        delete map[info.movieId];
+        writeFinished(map);
+      }
       progress.credits = false;
       progress.last = null;
       var saved = info.saved || {};
@@ -1052,8 +1259,14 @@
         var path = gatewayPath(url);
         // The player posts to the address it was given first; after a tvfix post the server
         // expects the newer one.
-        if (String(method).toUpperCase() === 'POST' && onPlayer(progress.watchUid) &&
-            path && progress.used[path] && progress.statUrl && !progress.used[progress.statUrl]) {
+        if (
+          String(method).toUpperCase() === 'POST' &&
+          onPlayer(progress.watchUid) &&
+          path &&
+          progress.used[path] &&
+          progress.statUrl &&
+          !progress.used[progress.statUrl]
+        ) {
           arguments[1] = win.location.origin + progress.statUrl;
           path = progress.statUrl;
         }
@@ -1067,53 +1280,77 @@
         if (req && req.method === 'POST' && isStatBody(body) && req.path && req.path === progress.statUrl) {
           var info = progress.info;
           progress.used[req.path] = true;
-          x.addEventListener('load', function () {
-            // An earlier episode can finish its post after the next player has started.
-            if (x.__tvfixReq === req && progress.info === info && progress.statUrl === req.path) onStatReply(x);
-          }, { once: true });
+          x.addEventListener(
+            'load',
+            function () {
+              // An earlier episode can finish its post after the next player has started.
+              if (x.__tvfixReq === req && progress.info === info && progress.statUrl === req.path) onStatReply(x);
+            },
+            { once: true }
+          );
         } else if (watch && onPlayer(watch[1])) {
           latestWatch = req;
-          x.addEventListener('load', function () {
-            if (x.__tvfixReq === req && latestWatch === req && onPlayer(watch[1])) onWatchReply(x, watch[1]);
-          }, { once: true });
+          x.addEventListener(
+            'load',
+            function () {
+              if (x.__tvfixReq === req && latestWatch === req && onPlayer(watch[1])) onWatchReply(x, watch[1]);
+            },
+            { once: true }
+          );
         }
         return send.call(this, body);
       };
-      doc.addEventListener('timeupdate', function (e) {
-        var v = e.target;
-        if (!progress.info || !v || v.tagName !== 'VIDEO') return;
-        var now = inCredits(v.currentTime, v.duration, progress.info.castS);
-        if (now === progress.credits || !currentVideo(v)) return;
-        progress.credits = now;
-        if (now) saveProgress(v, 'credits', false);
-        if (progress.info.nextUid) {
-          var map = readFinished();
-          if (now) map[progress.info.movieId] = { next: progress.info.nextUid, at: Date.now() };
-          else delete map[progress.info.movieId];
-          writeFinished(map);
-        }
-      }, true);
-      doc.addEventListener('pause', function (e) {
-        var v = e.target;
-        if (v && v.tagName === 'VIDEO' && !v.ended) saveProgress(v, 'pause', false);
-      }, true);
-      doc.addEventListener('visibilitychange', function () {
-        var v = findVideo(true);
-        if (doc.hidden) {
-          progress.hiddenAt = Date.now();
-          saveProgress(v, 'hidden', false);
-          return;
-        }
-        var away = progress.hiddenAt ? Date.now() - progress.hiddenAt : 0;
-        progress.hiddenAt = 0;
-        noteProgress('visible after ' + Math.round(away / 1000) + 's');
-        // After TV standby the paused player's stream links have expired and it hangs; a reload
-        // starts the same episode from the position saved above.
-        if (v && away > HIDDEN_RELOAD_MS && /^\/[a-z]{2}\/w\//.test(win.location.pathname)) win.location.reload();
-      }, false);
-      win.addEventListener('pagehide', function () {
-        saveProgress(findVideo(true), 'pagehide', true);
-      }, false);
+      doc.addEventListener(
+        'timeupdate',
+        function (e) {
+          var v = e.target;
+          if (!progress.info || !v || v.tagName !== 'VIDEO') return;
+          var now = inCredits(v.currentTime, v.duration, progress.info.castS);
+          if (now === progress.credits || !currentVideo(v)) return;
+          progress.credits = now;
+          if (now) saveProgress(v, 'credits', false);
+          if (progress.info.nextUid) {
+            var map = readFinished();
+            if (now) map[progress.info.movieId] = { next: progress.info.nextUid, at: Date.now() };
+            else delete map[progress.info.movieId];
+            writeFinished(map);
+          }
+        },
+        true
+      );
+      doc.addEventListener(
+        'pause',
+        function (e) {
+          var v = e.target;
+          if (v && v.tagName === 'VIDEO' && !v.ended) saveProgress(v, 'pause', false);
+        },
+        true
+      );
+      doc.addEventListener(
+        'visibilitychange',
+        function () {
+          var v = findVideo(true);
+          if (doc.hidden) {
+            progress.hiddenAt = Date.now();
+            saveProgress(v, 'hidden', false);
+            return;
+          }
+          var away = progress.hiddenAt ? Date.now() - progress.hiddenAt : 0;
+          progress.hiddenAt = 0;
+          noteProgress('visible after ' + Math.round(away / 1000) + 's');
+          // After TV standby the paused player's stream links have expired and it hangs; a reload
+          // starts the same episode from the position saved above.
+          if (v && away > HIDDEN_RELOAD_MS && /^\/[a-z]{2}\/w\//.test(win.location.pathname)) win.location.reload();
+        },
+        false
+      );
+      win.addEventListener(
+        'pagehide',
+        function () {
+          saveProgress(findVideo(true), 'pagehide', true);
+        },
+        false
+      );
     }
     if (adapter.progress) installProgress();
 
@@ -1121,15 +1358,32 @@
 
     if (win.tizen && win.tizen.tvinputdevice) {
       MEDIA_NAMES.forEach(function (k) {
-        try { win.tizen.tvinputdevice.registerKey(k); } catch (e) { /* already registered */ }
+        try {
+          win.tizen.tvinputdevice.registerKey(k);
+        } catch (e) {
+          /* already registered */
+        }
       });
     }
 
     // Capture phase on window, added from <head>: ahead of every site listener.
     win.addEventListener('keydown', onKeyDown, true);
     win.addEventListener('keyup', onKeyUp, true);
-    win.addEventListener('scroll', function () { scrolls += 1; }, true);
-    if (adapter.fixInputs) win.addEventListener('focusin', function () { adapter.fixInputs(doc); }, true);
+    win.addEventListener(
+      'scroll',
+      function () {
+        scrolls += 1;
+      },
+      true
+    );
+    if (adapter.fixInputs)
+      win.addEventListener(
+        'focusin',
+        function () {
+          adapter.fixInputs(doc);
+        },
+        true
+      );
 
     // Two rules: Chromium below 86 drops a combined rule whole, as it does not know :focus-visible.
     var style = doc.createElement('style');
@@ -1138,26 +1392,52 @@
     (doc.head || doc.documentElement).appendChild(style);
 
     // document.body is null while this runs in <head>, so watch the root element.
-    try { new win.MutationObserver(scheduleMark).observe(doc.documentElement, { childList: true, subtree: true }); } catch (e) { /* no root */ }
+    try {
+      new win.MutationObserver(scheduleMark).observe(doc.documentElement, { childList: true, subtree: true });
+    } catch (e) {
+      /* no root */
+    }
     scheduleMark();
 
-    win.addEventListener('error', function (ev) {
-      dbgSend({ type: 'error', message: ev.message, source: ev.filename, line: ev.lineno, col: ev.colno, stack: ev.error && ev.error.stack });
-    }, false);
+    win.addEventListener(
+      'error',
+      function (ev) {
+        dbgSend({ type: 'error', message: ev.message, source: ev.filename, line: ev.lineno, col: ev.colno, stack: ev.error && ev.error.stack });
+      },
+      false
+    );
     if (win.XMLHttpRequest) pollDebug();
 
     return win.__tvfix;
   }
 
   var api = {
-    KEYS: KEYS, HOME: HOME, isHome: isHome, keyAction: keyAction,
-    seekTarget: seekTarget, scrubStep: scrubStep, applyMedia: applyMedia, exitPlan: exitPlan,
-    nextFocus: nextFocus, shouldFallback: shouldFallback, isTarget: isTarget,
-    watchInfo: watchInfo, isStatBody: isStatBody, statBody: statBody, inCredits: inCredits,
-    nextUnwatched: nextUnwatched, pruneFinished: pruneFinished,
-    moveActive: moveActive, filimoRoute: filimoRoute, switchAfterPlayer: switchAfterPlayer,
-    episodeNumbers: episodeNumbers, pageEpisode: pageEpisode, playerBackSteps: playerBackSteps, rowOffset: rowOffset,
-    ADAPTERS: ADAPTERS, install: install
+    KEYS: KEYS,
+    HOME: HOME,
+    isHome: isHome,
+    keyAction: keyAction,
+    seekTarget: seekTarget,
+    scrubStep: scrubStep,
+    applyMedia: applyMedia,
+    exitPlan: exitPlan,
+    nextFocus: nextFocus,
+    shouldFallback: shouldFallback,
+    isTarget: isTarget,
+    watchInfo: watchInfo,
+    isStatBody: isStatBody,
+    statBody: statBody,
+    inCredits: inCredits,
+    nextUnwatched: nextUnwatched,
+    pruneFinished: pruneFinished,
+    moveActive: moveActive,
+    filimoRoute: filimoRoute,
+    switchAfterPlayer: switchAfterPlayer,
+    episodeNumbers: episodeNumbers,
+    pageEpisode: pageEpisode,
+    playerBackSteps: playerBackSteps,
+    rowOffset: rowOffset,
+    ADAPTERS: ADAPTERS,
+    install: install,
   };
 
   if (typeof module === 'object' && module.exports) {

@@ -13,17 +13,25 @@ function conf(name) {
   try {
     const m = fs.readFileSync(path.join(__dirname, '..', 'config.local.sh'), 'utf8').match(new RegExp('^' + name + '=([^\\s#]+)', 'm'));
     return m ? m[1] : '';
-  } catch { return ''; }
+  } catch {
+    return '';
+  }
 }
 
 const keys = process.argv.slice(2);
 const ip = conf('TV_IP');
-if (!ip) { console.error('set TV_IP'); process.exit(2); }
+if (!ip) {
+  console.error('set TV_IP');
+  process.exit(2);
+}
 const token = conf('TV_TOKEN');
 const name = Buffer.from('persian-vod-tv').toString('base64');
 const url = `wss://${ip}:8002/api/v2/channels/samsung.remote.control?name=${name}` + (token ? `&token=${token}` : '');
 const ws = new WebSocket(url);
-const timer = setTimeout(() => { console.error('timeout: no ms.channel.connect (accept the Allow prompt on the TV?)'); process.exit(1); }, 90000);
+const timer = setTimeout(() => {
+  console.error('timeout: no ms.channel.connect (accept the Allow prompt on the TV?)');
+  process.exit(1);
+}, 90000);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 ws.onmessage = async (m) => {
@@ -43,5 +51,10 @@ ws.onmessage = async (m) => {
     process.exit(1);
   }
 };
-ws.onerror = (e) => { console.error('ws error', e.message || e); process.exit(1); };
-ws.onclose = () => { clearTimeout(timer); };
+ws.onerror = (e) => {
+  console.error('ws error', e.message || e);
+  process.exit(1);
+};
+ws.onclose = () => {
+  clearTimeout(timer);
+};

@@ -34,14 +34,20 @@ function gatewayAddress(site) {
   const c = config();
   const filimo = process.env.GATEWAY || c.GATEWAY;
   if (!filimo) throw new Error('set GATEWAY (env or config.local.sh)');
-  return gatewayFor(site, filimo, process.env.GATEWAY_SHEYDA || c.GATEWAY_SHEYDA,
-    process.env.GATEWAY_NAMAVA || c.GATEWAY_NAMAVA).replace(/\/$/, '');
+  return gatewayFor(site, filimo, process.env.GATEWAY_SHEYDA || c.GATEWAY_SHEYDA, process.env.GATEWAY_NAMAVA || c.GATEWAY_NAMAVA).replace(/\/$/, '');
 }
 
 async function api(base, pathAndQuery, body) {
-  const res = await fetch(base + pathAndQuery, body === undefined ? {} : {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
-  });
+  const res = await fetch(
+    base + pathAndQuery,
+    body === undefined
+      ? {}
+      : {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        }
+  );
   if (res.status === 404) throw new Error(`${base}${pathAndQuery}: 404 (is the gateway running with TVFIX_DEBUG=1?)`);
   if (!res.ok) throw new Error(`${base}${pathAndQuery}: HTTP ${res.status}`);
   return res.json();
@@ -102,7 +108,10 @@ async function main() {
   if (cmd === 'eval') {
     if (!arg) throw new Error(usage);
     const r = await evaluate(base, arg);
-    if (!r.ok) { console.error(r.error); process.exit(1); }
+    if (!r.ok) {
+      console.error(r.error);
+      process.exit(1);
+    }
     console.log(r.value);
   } else if (cmd === 'tail') {
     await tail(base);
@@ -114,4 +123,7 @@ async function main() {
   }
 }
 
-main().catch((e) => { console.error(e.message); process.exit(1); });
+main().catch((e) => {
+  console.error(e.message);
+  process.exit(1);
+});

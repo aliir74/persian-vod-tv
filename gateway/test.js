@@ -2,25 +2,63 @@
 'use strict';
 const assert = require('assert');
 const vm = require('vm');
-const { episodesFirstToLast, noHtmlValidators, reorderMaster, preferHls, rewriteText, unrewrite, SITES, routeFor, sheydaRewrite, sheydaUnrewrite, shimFor, injectHtml, handler } = require('./server');
+const {
+  episodesFirstToLast,
+  noHtmlValidators,
+  reorderMaster,
+  preferHls,
+  rewriteText,
+  unrewrite,
+  SITES,
+  routeFor,
+  sheydaRewrite,
+  sheydaUnrewrite,
+  shimFor,
+  injectHtml,
+  handler,
+} = require('./server');
 
 const master = [
-  '#EXTM3U', '#360p', '#EXT-X-STREAM-INF:BANDWIDTH=461101,RESOLUTION=640x360,NAME=360p', 'https://s/360.m3u8',
-  '#144p', '#EXT-X-STREAM-INF:BANDWIDTH=110854,RESOLUTION=264x148,NAME=144p', 'https://s/144.m3u8',
-  '#720p', '#EXT-X-STREAM-INF:BANDWIDTH=1537891,RESOLUTION=1280x720,NAME=720p', 'https://s/720.m3u8',
-  '#1080p', '#EXT-X-STREAM-INF:BANDWIDTH=3758577,RESOLUTION=1920x1080,NAME=1080p', 'https://s/1080.m3u8', '',
+  '#EXTM3U',
+  '#360p',
+  '#EXT-X-STREAM-INF:BANDWIDTH=461101,RESOLUTION=640x360,NAME=360p',
+  'https://s/360.m3u8',
+  '#144p',
+  '#EXT-X-STREAM-INF:BANDWIDTH=110854,RESOLUTION=264x148,NAME=144p',
+  'https://s/144.m3u8',
+  '#720p',
+  '#EXT-X-STREAM-INF:BANDWIDTH=1537891,RESOLUTION=1280x720,NAME=720p',
+  'https://s/720.m3u8',
+  '#1080p',
+  '#EXT-X-STREAM-INF:BANDWIDTH=3758577,RESOLUTION=1920x1080,NAME=1080p',
+  'https://s/1080.m3u8',
+  '',
 ].join('\n');
-const uris = reorderMaster(master).split('\n').filter((l) => l.startsWith('https://'));
+const uris = reorderMaster(master)
+  .split('\n')
+  .filter((l) => l.startsWith('https://'));
 assert.deepStrictEqual(uris, ['https://s/720.m3u8'], 'only the 720p variant is served');
 const no720 = master.replace(/#720p\n[^\n]+\n[^\n]+\n/, '');
-assert.deepStrictEqual(reorderMaster(no720).split('\n').filter((l) => l.startsWith('https://')),
-  ['https://s/1080.m3u8', 'https://s/360.m3u8', 'https://s/144.m3u8'], 'no 720p: keep all, high to low');
+assert.deepStrictEqual(
+  reorderMaster(no720)
+    .split('\n')
+    .filter((l) => l.startsWith('https://')),
+  ['https://s/1080.m3u8', 'https://s/360.m3u8', 'https://s/144.m3u8'],
+  'no 720p: keep all, high to low'
+);
 assert.ok(reorderMaster(master).startsWith('#EXTM3U\n'));
 assert.strictEqual(reorderMaster('#EXTM3U\n#EXTINF:6,\nseg1.ts\n'), '#EXTM3U\n#EXTINF:6,\nseg1.ts\n', 'media playlists untouched');
 {
   const audio = '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="fa",NAME="fa",URI="fa.m3u8"';
-  const withAudio = ['#EXTM3U', '#EXT-X-STREAM-INF:RESOLUTION=1280x720,AUDIO="fa"', 'hd.m3u8',
-    audio, '#EXT-X-STREAM-INF:RESOLUTION=640x360,AUDIO="fa"', 'sd.m3u8', ''].join('\n');
+  const withAudio = [
+    '#EXTM3U',
+    '#EXT-X-STREAM-INF:RESOLUTION=1280x720,AUDIO="fa"',
+    'hd.m3u8',
+    audio,
+    '#EXT-X-STREAM-INF:RESOLUTION=640x360,AUDIO="fa"',
+    'sd.m3u8',
+    '',
+  ].join('\n');
   const selected = reorderMaster(withAudio);
   assert.ok(selected.includes(audio), 'shared audio survives removal of the following variant');
   assert.ok(selected.includes('hd.m3u8') && !selected.includes('sd.m3u8'));
@@ -29,10 +67,17 @@ assert.strictEqual(reorderMaster('#EXTM3U\n#EXTINF:6,\nseg1.ts\n'), '#EXTM3U\n#E
 const hls = { src: 'http://gw/__w/external/sb/v1/m3u8/x.m3u8', type: 'application/vnd.apple.mpegurl', label: 'auto' };
 const mp4 = { src: 'https://stream1.asset.filimo.com/a-360p.mp4', type: 'video/mp4', label: '360p', default: true };
 const pseudo = { stream: [{ src: 'https://stream11.asset.filimo.com/a-720p.mp4', type: 'video/mp4', label: '720p' }] };
-for (const [name, wrap] of [['flat (TV app)', (a) => ({ data: a })], ['JSON:API', (a) => ({ data: { attributes: a } })]]) {
+for (const [name, wrap] of [
+  ['flat (TV app)', (a) => ({ data: a })],
+  ['JSON:API', (a) => ({ data: { attributes: a } })],
+]) {
   const out = JSON.parse(preferHls(JSON.stringify(wrap({ movie_src: [[hls, mp4]], moviePseudo: pseudo }))));
   const a = out.data.attributes || out.data;
-  assert.deepStrictEqual(a.movie_src.flat().map((s) => s.src), [hls.src], `${name}: movie_src HLS only`);
+  assert.deepStrictEqual(
+    a.movie_src.flat().map((s) => s.src),
+    [hls.src],
+    `${name}: movie_src HLS only`
+  );
   assert.strictEqual(a.moviePseudo.stream.length, 1, `${name}: one pseudo stream`);
   assert.strictEqual(a.moviePseudo.stream[0].src, hls.src, `${name}: pseudo stream is HLS`);
   assert.strictEqual(a.moviePseudo.stream[0].label, '720p', `${name}: labelled 720p so the player picks it`);
@@ -40,10 +85,18 @@ for (const [name, wrap] of [['flat (TV app)', (a) => ({ data: a })], ['JSON:API'
 assert.strictEqual(preferHls('not json'), 'not json');
 {
   const noSource = { type: 'application/x-mpegURL' };
-  for (const sources of [[null, mp4, noSource, hls], [null, [null, noSource, mp4, hls]], [[mp4], [hls]]]) {
+  for (const sources of [
+    [null, mp4, noSource, hls],
+    [null, [null, noSource, mp4, hls]],
+    [[mp4], [hls]],
+  ]) {
     const reply = preferHls(JSON.stringify({ data: { movie_src: sources, moviePseudo: pseudo } }));
     const data = JSON.parse(reply).data;
-    assert.deepStrictEqual(data.movie_src.flat().map(s => s.src), [hls.src], 'only playable HLS sources survive');
+    assert.deepStrictEqual(
+      data.movie_src.flat().map((s) => s.src),
+      [hls.src],
+      'only playable HLS sources survive'
+    );
     assert.strictEqual(data.moviePseudo.stream[0].src, hls.src);
   }
   const noHls = JSON.stringify({ data: { movie_src: [null, [noSource, mp4]], moviePseudo: pseudo } });
@@ -79,11 +132,20 @@ assert.strictEqual(unrewrite(`/sso?return=${encodeURIComponent(o + '/fa/signin')
   assert.strictEqual(routeFor(SITES.filimo, '/__a?lang=fa').host, 'api.filimo.com');
   assert.strictEqual(routeFor(SITES.filimo, '/__a/x').host, 'api.filimo.com');
   assert.strictEqual(routeFor(SITES.filimo, '/__a/x').iran, true);
-  assert.ok(SITES.sheyda.routes.every((r) => r.iran === false), 'Sheyda never uses the Iran exit');
+  assert.ok(
+    SITES.sheyda.routes.every((r) => r.iran === false),
+    'Sheyda never uses the Iran exit'
+  );
   assert.strictEqual(sheydaRewrite('"https://api.sheyda.tv/query"', o), `"${o}/__s/api/query"`);
   assert.strictEqual(sheydaRewrite('"https:\\/\\/mikasa.sheyda.tv\\/graphql"', o), `"${eo}\\/__s\\/mikasa\\/graphql"`);
-  for (const keep of ['https://www.sheyda.tv/download', 'https://static-s.sheyda.tv/site-assets/logo.svg', 'https://sheyda.tv/atv',
-    'https://www.sheyda.ir/download', 'https://static-s.sheyda.ir/site-assets/logo.svg', 'https://sheyda.ir/atv']) {
+  for (const keep of [
+    'https://www.sheyda.tv/download',
+    'https://static-s.sheyda.tv/site-assets/logo.svg',
+    'https://sheyda.tv/atv',
+    'https://www.sheyda.ir/download',
+    'https://static-s.sheyda.ir/site-assets/logo.svg',
+    'https://sheyda.ir/atv',
+  ]) {
     assert.strictEqual(sheydaRewrite(keep, o), keep, `${keep} stays`);
   }
   assert.strictEqual(sheydaRewrite('https://tv.sheyda.ir/', o), o + '/', 'the new TV URL stays on the gateway');
@@ -104,11 +166,15 @@ assert.strictEqual(unrewrite(`/sso?return=${encodeURIComponent(o + '/fa/signin')
   const api = routeFor(site, '/__n/api/v1.0/applications/configs');
   assert.strictEqual(home.host, 'tv.namava.ir');
   assert.strictEqual(api.host, 'www.namava.ir');
-  assert.ok(site.routes.every(r => !r.iran));
-  const bundle = 'function host(){if(typeof window!=="undefined")return window.location.hostname;try{return new URL("https://www.namava.ir").hostname}catch(e){return ""}}';
+  assert.ok(site.routes.every((r) => !r.iran));
+  const bundle =
+    'function host(){if(typeof window!=="undefined")return window.location.hostname;try{return new URL("https://www.namava.ir").hostname}catch(e){return ""}}';
   const rewritten = site.rewrite(bundle + ';[host(),{cookieDomain:".namava.ir"}.cookieDomain,window.location.hostname]', origin, home);
-  assert.deepStrictEqual(Array.from(vm.runInNewContext(rewritten, { window: { location: new URL(origin) } })),
-    ['tv.namava.ir', '', '192.168.0.10'], 'configure the TV client without changing router checks');
+  assert.deepStrictEqual(
+    Array.from(vm.runInNewContext(rewritten, { window: { location: new URL(origin) } })),
+    ['tv.namava.ir', '', '192.168.0.10'],
+    'configure the TV client without changing router checks'
+  );
   assert.strictEqual(site.rewrite('https://tv.namava.ir/search', origin, home), origin + '/search');
   assert.strictEqual(site.rewrite('https://tv.namava.ir/search', origin, api), 'https://tv.namava.ir/search');
   assert.strictEqual(site.unrewrite(origin + '/search', origin), 'https://tv.namava.ir/search');
@@ -118,16 +184,26 @@ assert.strictEqual(unrewrite(`/sso?return=${encodeURIComponent(o + '/fa/signin')
   const o = 'http://192.168.0.10:8091';
   const run = (shim, path = '/') => {
     const ctx = { opened: [], fetched: [], location: new URL(path, o), URL };
-    ctx.history = { replaceState(_, __, url) { ctx.location = new URL(url, o); } };
+    ctx.history = {
+      replaceState(_, __, url) {
+        ctx.location = new URL(url, o);
+      },
+    };
     function XHR() {}
-    XHR.prototype.open = function (m, u) { ctx.opened.push(u); };
+    XHR.prototype.open = function (m, u) {
+      ctx.opened.push(u);
+    };
     ctx.XMLHttpRequest = XHR;
     ctx.fetch = function (u, options) {
       ctx.fetched.push(typeof u === 'string' ? u : u.url);
       ctx.options = options;
       return Promise.resolve();
     };
-    ctx.Request = class { constructor(u) { this.url = u; } };
+    ctx.Request = class {
+      constructor(u) {
+        this.url = u;
+      }
+    };
     ctx.window = ctx;
     assert.ok(shim.startsWith('<script>') && shim.endsWith('</script>'), 'shim is one script tag');
     vm.runInNewContext(shim.slice('<script>'.length, -'</script>'.length), ctx);
@@ -187,12 +263,27 @@ const call = (site, url, ip = '127.0.0.1', method = 'GET', body = '') => {
   const out = { status: 0, headers: {}, body: '' };
   const req = { url, method, headers: { host: '127.0.0.1:8091' }, socket: { remoteAddress: ip } };
   req.pipe = (up) => up.end?.();
-  req.on = (ev, fn) => { if (ev === 'data' && body) fn(Buffer.from(body)); if (ev === 'end') fn(); return req; };
+  req.on = (ev, fn) => {
+    if (ev === 'data' && body) fn(Buffer.from(body));
+    if (ev === 'end') fn();
+    return req;
+  };
   const res = {
-    writeHead(s, h) { this.headersSent = true; out.status = s; out.headers = h || {}; },
-    setHeader(k, v) { out.headers[k] = v; },
-    end(b) { this.writableEnded = true; out.body = b === undefined ? '' : String(b); },
-    destroy() { this.destroyed = out.destroyed = true; },
+    writeHead(s, h) {
+      this.headersSent = true;
+      out.status = s;
+      out.headers = h || {};
+    },
+    setHeader(k, v) {
+      out.headers[k] = v;
+    },
+    end(b) {
+      this.writableEnded = true;
+      out.body = b === undefined ? '' : String(b);
+    },
+    destroy() {
+      this.destroyed = out.destroyed = true;
+    },
   };
   handler(site)(req, res);
   return out;
@@ -223,7 +314,10 @@ const call = (site, url, ip = '127.0.0.1', method = 'GET', body = '') => {
     return [out.status, attempts, delays];
   }
   try {
-    global.setTimeout = (fn, ms) => { delays.push(ms); fn(); };
+    global.setTimeout = (fn, ms) => {
+      delays.push(ms);
+      fn();
+    };
     https.request = (options, respond) => {
       const request = new EventEmitter();
       request.setTimeout = () => {};
@@ -302,7 +396,12 @@ require('../scripts/tv.test');
   process.env.TVFIX_DEBUG_LOG = require('path').join(require('os').tmpdir(), `tvfix-debug-test-${process.pid}.log`);
   process.on('exit', () => require('fs').rmSync(process.env.TVFIX_DEBUG_LOG, { force: true }));
   delete process.env.TVFIX_DEBUG;
-  for (const [m, u] of [['GET', '/__dbg/cmd'], ['POST', '/__dbg/cmd'], ['POST', '/__dbg/report'], ['GET', '/__dbg/reports?since=0']]) {
+  for (const [m, u] of [
+    ['GET', '/__dbg/cmd'],
+    ['POST', '/__dbg/cmd'],
+    ['POST', '/__dbg/report'],
+    ['GET', '/__dbg/reports?since=0'],
+  ]) {
     assert.strictEqual(call(SITES.sheyda, u, '127.0.0.1', m, '{}').status, 404, `${m} ${u} is 404 when off`);
   }
   process.env.TVFIX_DEBUG = '1';
@@ -322,7 +421,11 @@ require('../scripts/tv.test');
   assert.strictEqual(all.length, 200, 'ring buffer keeps the last 200');
   assert.ok(!all.some((r) => r.id === 'c1'), 'oldest report dropped');
   const since = JSON.parse(call(S, `/__dbg/reports?since=${r1.seq + 204}`).body);
-  assert.deepStrictEqual(since.map((r) => r.code), [204], 'since returns only newer reports');
+  assert.deepStrictEqual(
+    since.map((r) => r.code),
+    [204],
+    'since returns only newer reports'
+  );
   assert.deepStrictEqual(JSON.parse(call(SITES.filimo, '/__dbg/reports?since=0').body), [], 'reports are per site');
   delete process.env.TVFIX_DEBUG;
 }
@@ -339,7 +442,10 @@ require('../scripts/tv.test');
 {
   const ep = (part) => ({ uid: 'u' + part, movie_title: 'فصل 1 قسمت ' + part, serial: { part: String(part) } });
   const page = (parts) => JSON.stringify({ data: { one: { uid: 'x' }, episodeBySeason: { title: 't', data: parts.map(ep) } } });
-  const parts = (body) => JSON.parse(body).data.episodeBySeason.data.map((e) => e.serial.part).join(',');
+  const parts = (body) =>
+    JSON.parse(body)
+      .data.episodeBySeason.data.map((e) => e.serial.part)
+      .join(',');
   assert.strictEqual(parts(episodesFirstToLast(page([102, 101, 100, 1]))), '1,100,101,102', 'newest first is reversed');
   const up = page([1, 2, 3]);
   assert.strictEqual(episodesFirstToLast(up), up, 'already first to last: body untouched');
@@ -350,6 +456,9 @@ require('../scripts/tv.test');
   assert.strictEqual(episodesFirstToLast('not json'), 'not json');
   // No part number: fall back to the number in the title, Persian digits too.
   const titled = JSON.stringify({ data: { episodeBySeason: { data: [{ movie_title: 'قسمت ۱۲' }, { movie_title: 'قسمت ۳' }] } } });
-  assert.deepStrictEqual(JSON.parse(episodesFirstToLast(titled)).data.episodeBySeason.data.map((e) => e.movie_title), ['قسمت ۳', 'قسمت ۱۲']);
+  assert.deepStrictEqual(
+    JSON.parse(episodesFirstToLast(titled)).data.episodeBySeason.data.map((e) => e.movie_title),
+    ['قسمت ۳', 'قسمت ۱۲']
+  );
 }
 console.log('gateway tests: ok');

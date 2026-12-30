@@ -17,12 +17,19 @@ if (typeof window !== 'undefined') {
     var APP = window.APP;
 
     try {
-      ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaRewind', 'MediaFastForward']
-        .forEach(function (k) { tizen.tvinputdevice.registerKey(k); });
-    } catch (e) { /* not on a TV */ }
+      ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaRewind', 'MediaFastForward'].forEach(function (k) {
+        tizen.tvinputdevice.registerKey(k);
+      });
+    } catch (e) {
+      /* not on a TV */
+    }
 
     function exitApp() {
-      try { tizen.application.getCurrentApplication().exit(); } catch (x) { /* not on a TV */ }
+      try {
+        tizen.application.getCurrentApplication().exit();
+      } catch (x) {
+        /* not on a TV */
+      }
     }
 
     document.addEventListener('keydown', function (e) {
@@ -32,8 +39,12 @@ if (typeof window !== 'undefined') {
 
     function fail() {
       document.getElementById('msg').innerHTML =
-        '<h1>' + APP.title + '</h1><p>به سرور واسط وصل نشد.</p>' +
-        '<p>سرور واسط باید روشن و روی همین شبکه باشد: <code>' + APP.gateway + '</code></p>' +
+        '<h1>' +
+        APP.title +
+        '</h1><p>به سرور واسط وصل نشد.</p>' +
+        '<p>سرور واسط باید روشن و روی همین شبکه باشد: <code>' +
+        APP.gateway +
+        '</code></p>' +
         '<p>برای تلاش دوباره، OK را بزنید.</p>';
     }
 
@@ -41,7 +52,10 @@ if (typeof window !== 'undefined') {
       var x = new XMLHttpRequest();
       x.open('GET', APP.gateway + '/__health');
       x.timeout = 5000;
-      x.onload = function () { if (x.status === 200) location.href = APP.gateway + APP.path; else fail(); };
+      x.onload = function () {
+        if (x.status === 200) location.href = APP.gateway + APP.path;
+        else fail();
+      };
       x.onerror = x.ontimeout = fail;
       x.send();
     }
@@ -50,7 +64,8 @@ if (typeof window !== 'undefined') {
     window.addEventListener('pageshow', function (event) {
       var nav = window.performance && performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
       var action = launcherAction({ navType: nav ? nav.type : 'navigate', persisted: event.persisted });
-      if (action === 'exit') exitApp(); else start();
+      if (action === 'exit') exitApp();
+      else start();
     });
   })();
 }

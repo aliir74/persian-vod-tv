@@ -25,54 +25,85 @@ const ROOT = path.join(__dirname, '..');
 
 // Mac keyboard key -> Samsung remote key the TV sends (keyCode and the KeyboardEvent.key name).
 const KEYMAP = {
-  Escape: 10009, Backspace: 10009, ' ': 10252, '[': 415, ']': 19, s: 413, ',': 412, '.': 417
+  Escape: 10009,
+  Backspace: 10009,
+  ' ': 10252,
+  '[': 415,
+  ']': 19,
+  s: 413,
+  ',': 412,
+  '.': 417,
 };
 const KEY_NAMES = {
-  10009: 'XF86Back', 10252: 'MediaPlayPause', 415: 'MediaPlay', 19: 'MediaPause',
-  413: 'MediaStop', 412: 'MediaRewind', 417: 'MediaFastForward'
+  10009: 'XF86Back',
+  10252: 'MediaPlayPause',
+  415: 'MediaPlay',
+  19: 'MediaPause',
+  413: 'MediaStop',
+  412: 'MediaRewind',
+  417: 'MediaFastForward',
 };
-const DEFAULT_UA = 'Mozilla/5.0 (SMART-TV; LINUX; Tizen 10.0) AppleWebKit/537.36 (KHTML, like Gecko) ' +
-  '130.0.6723.58/10.0 TV Safari/537.36';
+const DEFAULT_UA = 'Mozilla/5.0 (SMART-TV; LINUX; Tizen 10.0) AppleWebKit/537.36 (KHTML, like Gecko) ' + '130.0.6723.58/10.0 TV Safari/537.36';
 
 function conf(name) {
   if (process.env[name]) return process.env[name];
   try {
     const m = fs.readFileSync(path.join(ROOT, 'config.local.sh'), 'utf8').match(new RegExp('^' + name + '=([^\\s#]+)', 'm'));
     return m ? m[1] : '';
-  } catch { return ''; }
+  } catch {
+    return '';
+  }
 }
 
 // The page script that turns Mac keys into remote keys. A remapped key is swallowed before any site
 // listener sees it; Node then presses the remote key through DevTools, so the site gets a trusted
 // event with the TV's keyCode. Keys typed into a text field stay as they are (Escape still = Back).
 function bridgeScript() {
-  return '(' + function (map, binding) {
-    if (window.__tvBridge) return;
-    window.__tvBridge = true;
-    function editable(el) {
-      return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
-    }
-    function code(e) {
-      if (!e.isTrusted || e.metaKey || e.ctrlKey || e.altKey || !(e.key in map)) return 0;
-      if (e.key !== 'Escape' && editable(e.target)) return 0;
-      return map[e.key];
-    }
-    window.addEventListener('keydown', function (e) {
-      var c = code(e);
-      if (!c) return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      if (!e.repeat) window[binding](String(c));
-    }, true);
-    window.addEventListener('keyup', function (e) {
-      if (code(e)) { e.preventDefault(); e.stopImmediatePropagation(); }
-    }, true);
-  }.toString() + ')(' + JSON.stringify(KEYMAP) + ', "__tvRemote");';
+  return (
+    '(' +
+    function (map, binding) {
+      if (window.__tvBridge) return;
+      window.__tvBridge = true;
+      function editable(el) {
+        return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+      }
+      function code(e) {
+        if (!e.isTrusted || e.metaKey || e.ctrlKey || e.altKey || !(e.key in map)) return 0;
+        if (e.key !== 'Escape' && editable(e.target)) return 0;
+        return map[e.key];
+      }
+      window.addEventListener(
+        'keydown',
+        function (e) {
+          var c = code(e);
+          if (!c) return;
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          if (!e.repeat) window[binding](String(c));
+        },
+        true
+      );
+      window.addEventListener(
+        'keyup',
+        function (e) {
+          if (code(e)) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+          }
+        },
+        true
+      );
+    }.toString() +
+    ')(' +
+    JSON.stringify(KEYMAP) +
+    ', "__tvRemote");'
+  );
 }
 
 // The TV's `tizen` object exists only on the app's own page (the launcher), never on gateway pages.
 // Locally the launcher gets a stand-in whose exit() shows that the app would have closed.
-const TIZEN_SHIM = '<script>window.tizen = { tvinputdevice: { registerKey: function () {} },' +
+const TIZEN_SHIM =
+  '<script>window.tizen = { tvinputdevice: { registerKey: function () {} },' +
   ' application: { getCurrentApplication: function () { return { exit: function () {' +
   ' window.__appExited = true; document.title = "exited";' +
   ' document.body.innerHTML = "<div dir=\\"ltr\\"><h1>App exited</h1><p>Back on the home screen closes the app on the TV.</p></div>";' +
@@ -92,13 +123,25 @@ function parseStorage(text) {
 
 // Runs on every page before the site's scripts; fills an empty localStorage on the gateway origin once.
 function seedScript(origin, items) {
-  return '(' + function (origin, items) {
-    if (location.origin !== origin) return;
-    try {
-      if (localStorage.length) return;
-      Object.keys(items).forEach(function (k) { localStorage.setItem(k, items[k]); });
-    } catch (e) { /* storage blocked */ }
-  }.toString() + ')(' + JSON.stringify(origin) + ', ' + JSON.stringify(items) + ');';
+  return (
+    '(' +
+    function (origin, items) {
+      if (location.origin !== origin) return;
+      try {
+        if (localStorage.length) return;
+        Object.keys(items).forEach(function (k) {
+          localStorage.setItem(k, items[k]);
+        });
+      } catch (e) {
+        /* storage blocked */
+      }
+    }.toString() +
+    ')(' +
+    JSON.stringify(origin) +
+    ', ' +
+    JSON.stringify(items) +
+    ');'
+  );
 }
 
 function parseArgs(argv) {
@@ -131,11 +174,14 @@ async function getJson(url) {
 function serveLauncher(app, gateway) {
   const files = {
     '/index.html': ['text/html; charset=utf-8', launcherHtml(fs.readFileSync(path.join(ROOT, 'apps', app, 'index.html'), 'utf8'), gateway)],
-    '/launcher.js': ['application/javascript; charset=utf-8', fs.readFileSync(path.join(ROOT, 'apps', 'launcher.js'), 'utf8')]
+    '/launcher.js': ['application/javascript; charset=utf-8', fs.readFileSync(path.join(ROOT, 'apps', 'launcher.js'), 'utf8')],
   };
   const server = http.createServer((req, res) => {
     const f = files[req.url.split('?')[0]];
-    if (!f) { res.writeHead(404); return res.end(); }
+    if (!f) {
+      res.writeHead(404);
+      return res.end();
+    }
     res.writeHead(200, { 'content-type': f[0], 'cache-control': 'no-store' });
     res.end(f[1]);
   });
@@ -152,14 +198,23 @@ function cdp(wsUrl) {
     if (msg.id && waiting.has(msg.id)) {
       const { resolve, reject, method } = waiting.get(msg.id);
       waiting.delete(msg.id);
-      if (msg.error) reject(new Error(method + ': ' + msg.error.message)); else resolve(msg.result);
+      if (msg.error) reject(new Error(method + ': ' + msg.error.message));
+      else resolve(msg.result);
     } else if (msg.method && handlers[msg.method]) handlers[msg.method](msg.params);
   };
-  const send = (method, params = {}) => new Promise((resolve, reject) => {
-    const n = ++id; waiting.set(n, { resolve, reject, method }); ws.send(JSON.stringify({ id: n, method, params }));
+  const send = (method, params = {}) =>
+    new Promise((resolve, reject) => {
+      const n = ++id;
+      waiting.set(n, { resolve, reject, method });
+      ws.send(JSON.stringify({ id: n, method, params }));
+    });
+  const on = (method, fn) => {
+    handlers[method] = fn;
+  };
+  const ready = new Promise((r, j) => {
+    ws.onopen = r;
+    ws.onerror = () => j(new Error('cannot connect to ' + wsUrl));
   });
-  const on = (method, fn) => { handlers[method] = fn; };
-  const ready = new Promise((r, j) => { ws.onopen = r; ws.onerror = () => j(new Error('cannot connect to ' + wsUrl)); });
   return { ws, send, on, ready };
 }
 
@@ -172,7 +227,10 @@ async function main() {
   const gwBase = conf('GATEWAY');
   if (!gwBase) throw new Error('set GATEWAY (env or config.local.sh), e.g. http://192.168.0.10:8090');
   const gateway = gatewayFor(app, gwBase, conf('GATEWAY_SHEYDA'), conf('GATEWAY_NAMAVA')).replace(/\/$/, '');
-  const health = await fetch(gateway + '/__health', { signal: AbortSignal.timeout(5000) }).then((r) => r.status, () => 0);
+  const health = await fetch(gateway + '/__health', { signal: AbortSignal.timeout(5000) }).then(
+    (r) => r.status,
+    () => 0
+  );
   if (health !== 200) throw new Error('gateway not answering at ' + gateway + '/__health (is gateway/server.js running?)');
 
   const profile = path.join(os.homedir(), '.persian-vod-tv-local', app);
@@ -182,18 +240,35 @@ async function main() {
 
   const debug = `http://127.0.0.1:${opts.port}`;
   let reused = true;
-  try { await getJson(debug + '/json/version'); } catch { reused = false; }
+  try {
+    await getJson(debug + '/json/version');
+  } catch {
+    reused = false;
+  }
   if (!reused) {
     const chrome = conf('CHROME') || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-    const child = spawn(chrome, [
-      `--user-data-dir=${profile}`, `--remote-debugging-port=${opts.port}`, '--no-first-run',
-      '--no-default-browser-check', '--window-size=1920,1080', '--autoplay-policy=no-user-gesture-required',
-      '--app=about:blank'
-    ], { stdio: 'ignore', detached: true });
+    const child = spawn(
+      chrome,
+      [
+        `--user-data-dir=${profile}`,
+        `--remote-debugging-port=${opts.port}`,
+        '--no-first-run',
+        '--no-default-browser-check',
+        '--window-size=1920,1080',
+        '--autoplay-policy=no-user-gesture-required',
+        '--app=about:blank',
+      ],
+      { stdio: 'ignore', detached: true }
+    );
     child.unref();
     for (let i = 0; i < 50; i++) {
       await sleep(200);
-      try { await getJson(debug + '/json/version'); break; } catch { if (i === 49) throw new Error('Chrome did not open its DevTools port ' + opts.port); }
+      try {
+        await getJson(debug + '/json/version');
+        break;
+      } catch {
+        if (i === 49) throw new Error('Chrome did not open its DevTools port ' + opts.port);
+      }
     }
   } else {
     console.log(`Chrome is already open on port ${opts.port}: reloading the app in it.`);
@@ -223,7 +298,9 @@ async function main() {
         await send('Input.dispatchKeyEvent', { type, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code, key, code: key });
       }
       console.log('remote:', key || code);
-    } catch (e) { console.error('key failed:', e.message); }
+    } catch (e) {
+      console.error('key failed:', e.message);
+    }
   });
   await send('Page.enable');
   await send('Page.addScriptToEvaluateOnNewDocument', { source: bridgeScript() });
@@ -240,8 +317,13 @@ async function main() {
     if (fs.existsSync(ckFile)) {
       const raw = JSON.parse(fs.readFileSync(ckFile, 'utf8'));
       const cookies = (Array.isArray(raw) ? raw : raw.cookies || []).map((k) => ({
-        name: k.name, value: k.value, domain: k.domain, path: k.path, secure: k.secure, httpOnly: k.httpOnly,
-        ...(k.session || !k.expires || k.expires < 0 ? {} : { expires: k.expires })
+        name: k.name,
+        value: k.value,
+        domain: k.domain,
+        path: k.path,
+        secure: k.secure,
+        httpOnly: k.httpOnly,
+        ...(k.session || !k.expires || k.expires < 0 ? {} : { expires: k.expires }),
       }));
       if (cookies.length) await send('Network.setCookies', { cookies });
     }
@@ -254,11 +336,17 @@ async function main() {
   let launching = true;
   on('Fetch.requestPaused', async ({ requestId, request }) => {
     const url = new URL(request.url);
-    const fulfill = (status, type, body) => send('Fetch.fulfillRequest', {
-      requestId, responseCode: status,
-      responseHeaders: [{ name: 'content-type', value: type }, { name: 'access-control-allow-origin', value: '*' }, { name: 'cache-control', value: 'no-cache' }],
-      body: Buffer.from(body).toString('base64')
-    });
+    const fulfill = (status, type, body) =>
+      send('Fetch.fulfillRequest', {
+        requestId,
+        responseCode: status,
+        responseHeaders: [
+          { name: 'content-type', value: type },
+          { name: 'access-control-allow-origin', value: '*' },
+          { name: 'cache-control', value: 'no-cache' },
+        ],
+        body: Buffer.from(body).toString('base64'),
+      });
     try {
       if (url.pathname === '/__tvfix.js') {
         await fulfill(200, 'application/javascript; charset=utf-8', fs.readFileSync(path.join(ROOT, 'gateway', 'tvfix.js'), 'utf8'));
@@ -274,7 +362,9 @@ async function main() {
       } else {
         await send('Fetch.continueRequest', { requestId });
       }
-    } catch (e) { console.error('intercept failed:', e.message); }
+    } catch (e) {
+      console.error('intercept failed:', e.message);
+    }
   });
 
   const server = await serveLauncher(app, gateway);
@@ -285,9 +375,16 @@ async function main() {
   console.log('keys: Esc/Backspace Back · Space Play/Pause · [ Play · ] Pause · s Stop · , Rewind · . Fast forward');
   console.log(`automation: TV_DEBUG=127.0.0.1:${opts.port} node scripts/tv-cdp.js shot x.png`);
   console.log('close the Chrome window (or Ctrl+C) to stop');
-  const stop = () => { server.close(); process.exit(0); };
+  const stop = () => {
+    server.close();
+    process.exit(0);
+  };
   c.ws.onclose = stop;
   process.on('SIGINT', stop);
 }
 
-if (require.main === module) main().catch((e) => { console.error(e.message); process.exit(1); });
+if (require.main === module)
+  main().catch((e) => {
+    console.error(e.message);
+    process.exit(1);
+  });
