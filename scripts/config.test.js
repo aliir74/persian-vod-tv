@@ -9,7 +9,7 @@ const { ROOT, tempDir } = require('../test-support/run');
 
 test('the environment wins, then the file, then an empty string', () => {
   const file = path.join(tempDir('tv-config-'), 'config');
-  fs.writeFileSync(file, 'T_PLAIN=http://a:1   # note\nT_DOUBLE="two words"\n  T_SINGLE=\'x#y\'\nT_EMPTY=\n#T_OFF=1\n');
+  fs.writeFileSync(file, 'T_PLAIN=old\nT_PLAIN=http://a:1   # note\nT_DOUBLE="two words"\n  T_SINGLE=\'x#y\'\nT_EMPTY=\n#T_OFF=1\n');
   process.env.TV_CONFIG = file;
   assert.equal(conf('T_PLAIN'), 'http://a:1');
   assert.equal(conf('T_DOUBLE'), 'two words');

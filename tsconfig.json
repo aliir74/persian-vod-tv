@@ -10,5 +10,19 @@
     "types": ["node"],
     "skipLibCheck": true
   },
-  "include": ["types.d.ts", "apps/**/*.js", "gateway/*.js", "scripts/*.js", "test-support/*.js"]
+  "include": [
+    "types.d.ts",
+    "apps/**/*.js",
+    "apps/**/*.cjs",
+    "apps/**/*.mjs",
+    "gateway/**/*.js",
+    "gateway/**/*.cjs",
+    "gateway/**/*.mjs",
+    "scripts/**/*.js",
+    "scripts/**/*.cjs",
+    "scripts/**/*.mjs",
+    "test-support/**/*.js",
+    "test-support/**/*.cjs",
+    "test-support/**/*.mjs"
+  ]
 }

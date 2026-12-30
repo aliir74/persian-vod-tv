@@ -10,7 +10,8 @@ function conf(name) {
   if (fromEnv) return fromEnv;
   const file = process.env.TV_CONFIG || path.join(__dirname, '..', 'config.local.sh');
   if (!fs.existsSync(file)) return '';
-  const m = fs.readFileSync(file, 'utf8').match(new RegExp(`^\\s*${name}=(?:"([^"]*)"|'([^']*)'|([^\\s#]*))`, 'm'));
+  const matches = fs.readFileSync(file, 'utf8').matchAll(new RegExp(`^\\s*${name}=(?:"([^"]*)"|'([^']*)'|([^\\s#]*))`, 'gm'));
+  const m = Array.from(matches).at(-1);
   return m ? (m[1] ?? m[2] ?? m[3]) : '';
 }
 

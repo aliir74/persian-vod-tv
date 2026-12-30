@@ -3,8 +3,8 @@
   "private": true,
   "scripts": {
     "check": "bash .github/check.sh",
-    "test": "node --test --test-timeout=120000 gateway/test.js 'gateway/*.test.js' 'scripts/*.test.js' 'apps/*.test.js'",
-    "test:coverage": "node --test --test-timeout=120000 --experimental-test-coverage --test-coverage-include-all --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='apps/**/*.js' --test-coverage-include='gateway/*.js' --test-coverage-include='scripts/*.js' --test-coverage-exclude='**/*.test.js' --test-coverage-exclude=gateway/test.js gateway/test.js 'gateway/*.test.js' 'scripts/*.test.js' 'apps/*.test.js'"
+    "test": "node --test --test-timeout=120000 gateway/test.js '{gateway,scripts,apps}/**/*.test.{js,cjs,mjs}'",
+    "test:coverage": "node --test --test-timeout=120000 --experimental-test-coverage --test-coverage-include-all --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='{apps,gateway,scripts}/**/*.{js,cjs,mjs}' --test-coverage-exclude='**/*.test.{js,cjs,mjs}' --test-coverage-exclude=gateway/test.js gateway/test.js '{gateway,scripts,apps}/**/*.test.{js,cjs,mjs}'"
   },
   "devDependencies": {
     "@types/jsdom": "30.0.0",
