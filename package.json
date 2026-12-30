@@ -1,0 +1,20 @@
+{
+  "name": "persian-vod-tv",
+  "private": true,
+  "scripts": {
+    "check": "bash .github/check.sh",
+    "test": "node --test --test-timeout=120000 gateway/test.js '{gateway,scripts,apps}/**/*.test.{js,cjs,mjs}'",
+    "test:coverage": "node --test --test-timeout=120000 --experimental-test-coverage --test-coverage-include-all --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='{apps,gateway,scripts}/**/*.{js,cjs,mjs}' --test-coverage-exclude='**/*.test.{js,cjs,mjs}' --test-coverage-exclude=gateway/test.js gateway/test.js '{gateway,scripts,apps}/**/*.test.{js,cjs,mjs}'"
+  },
+  "devDependencies": {
+    "@types/jsdom": "30.0.0",
+    "@types/node": "26.6.12",
+    "@types/ws": "8.18.2",
+    "jsdom": "31.3.0",
+    "oxlint": "1.100.0",
+    "prettier": "3.10.3",
+    "type-coverage": "2.32.0",
+    "typescript": "5.9.3",
+    "ws": "8.23.4"
+  }
+}

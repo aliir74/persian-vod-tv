@@ -62,7 +62,7 @@ You bring the Iranian exit yourself (any HTTP proxy, set `IRAN_PROXY`).
 
 ```sh
 IRAN_PROXY=http://127.0.0.1:10809 node gateway/server.js   # run it
-node gateway/test.js                                        # tests
+npm test                                                    # tests
 ```
 
 `launchd/` has a macOS LaunchAgent template that keeps it running.

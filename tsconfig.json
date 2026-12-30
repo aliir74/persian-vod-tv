@@ -1,0 +1,28 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "strict": true,
+    "noEmit": true,
+    "target": "es2023",
+    "lib": ["es2023", "dom", "dom.iterable"],
+    "module": "nodenext",
+    "types": ["node"],
+    "skipLibCheck": true
+  },
+  "include": [
+    "types.d.ts",
+    "apps/**/*.js",
+    "apps/**/*.cjs",
+    "apps/**/*.mjs",
+    "gateway/**/*.js",
+    "gateway/**/*.cjs",
+    "gateway/**/*.mjs",
+    "scripts/**/*.js",
+    "scripts/**/*.cjs",
+    "scripts/**/*.mjs",
+    "test-support/**/*.js",
+    "test-support/**/*.cjs",
+    "test-support/**/*.mjs"
+  ]
+}

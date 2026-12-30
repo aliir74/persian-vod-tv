@@ -5,3 +5,5 @@
 config.local.sh
 *.log
 evidence/
+node_modules/
+coverage/

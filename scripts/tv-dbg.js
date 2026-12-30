@@ -15,49 +15,48 @@ const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
+const { conf } = require('./config');
 const { gatewayFor } = require('./gateways');
-const ROOT = path.join(__dirname, '..');
 
-function config() {
-  const file = path.join(ROOT, 'config.local.sh');
-  const out = {};
-  if (fs.existsSync(file)) {
-    for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
-      const m = line.match(/^\s*([A-Z_]+)=("([^"]*)"|'([^']*)'|(\S*))/);
-      if (m) out[m[1]] = m[3] ?? m[4] ?? m[5];
-    }
-  }
-  return out;
-}
+/** @typedef {{ seq: number, id?: string, ok?: boolean, value?: string, error?: string }} Report */
+/** @typedef {{ html: string, url: string, innerWidth: number, innerHeight: number, devicePixelRatio?: number }} Snapshot */
 
+/** @param {string} site */
 function gatewayAddress(site) {
-  const c = config();
-  const filimo = process.env.GATEWAY || c.GATEWAY;
+  const filimo = conf('GATEWAY');
   if (!filimo) throw new Error('set GATEWAY (env or config.local.sh)');
-  return gatewayFor(site, filimo, process.env.GATEWAY_SHEYDA || c.GATEWAY_SHEYDA,
-    process.env.GATEWAY_NAMAVA || c.GATEWAY_NAMAVA).replace(/\/$/, '');
+  return gatewayFor(site, filimo, conf('GATEWAY_SHEYDA'), conf('GATEWAY_NAMAVA')).replace(/\/$/, '');
 }
 
+/** @param {string} base @param {string} pathAndQuery @param {object} [body] @returns {Promise<unknown>} */
 async function api(base, pathAndQuery, body) {
-  const res = await fetch(base + pathAndQuery, body === undefined ? {} : {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
-  });
+  const res = await fetch(
+    base + pathAndQuery,
+    body === undefined
+      ? {}
+      : {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        }
+  );
   if (res.status === 404) throw new Error(`${base}${pathAndQuery}: 404 (is the gateway running with TVFIX_DEBUG=1?)`);
   if (!res.ok) throw new Error(`${base}${pathAndQuery}: HTTP ${res.status}`);
   return res.json();
 }
 
+/** @param {number} ms */
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Queues js for the page and waits up to 10 s for the report with the same id.
+/** @param {string} base @param {string} js */
 async function evaluate(base, js) {
   const id = `cli-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   await api(base, '/__dbg/cmd', { id, js });
   let since = 0;
   const deadline = Date.now() + 10000;
   while (Date.now() < deadline) {
-    const reports = await api(base, `/__dbg/reports?since=${since}`);
-    for (const r of reports) {
+    for (const r of await reportsSince(base, since)) {
       since = Math.max(since, r.seq);
       if (r.id === id) return r;
     }
@@ -66,10 +65,16 @@ async function evaluate(base, js) {
   throw new Error('no answer within 10 s (is the app open on a gateway page?)');
 }
 
+/** @param {string} base @param {number} since */
+async function reportsSince(base, since) {
+  return /** @type {Report[]} */ (await api(base, `/__dbg/reports?since=${since}`));
+}
+
+/** @param {string} base */
 async function tail(base) {
   let since = 0;
   for (;;) {
-    for (const r of await api(base, `/__dbg/reports?since=${since}`)) {
+    for (const r of await reportsSince(base, since)) {
       since = Math.max(since, r.seq);
       console.log(JSON.stringify(r));
     }
@@ -77,15 +82,20 @@ async function tail(base) {
   }
 }
 
+/** @param {string} base @param {string} out */
 async function snapshot(base, out) {
   const r = await evaluate(base, 'snapshot');
   if (!r.ok) throw new Error(r.error);
-  const snap = JSON.parse(r.value);
+  /** @type {Snapshot} */
+  const snap = JSON.parse(String(r.value));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tv-dbg-'));
   const html = path.join(dir, 'snapshot.html');
-  const withBase = snap.html.replace(/<head(\s[^>]*)?>/i, (m) => `${m}<base href="${base}/">`);
+  /** @type {(m: string) => string} */
+  const addBase = (m) => `${m}<base href="${base}/">`;
+  const withBase = snap.html.replace(/<head(\s[^>]*)?>/i, addBase);
   fs.writeFileSync(html, withBase);
   const abs = path.resolve(out);
+  /** @param {string[]} args */
   const ab = (...args) => execFileSync('agent-browser', ['--session', 'tv-dbg-snapshot', ...args], { stdio: 'inherit' });
   ab('set', 'viewport', String(snap.innerWidth), String(snap.innerHeight), String(snap.devicePixelRatio || 1));
   ab('open', 'file://' + html);
@@ -102,7 +112,10 @@ async function main() {
   if (cmd === 'eval') {
     if (!arg) throw new Error(usage);
     const r = await evaluate(base, arg);
-    if (!r.ok) { console.error(r.error); process.exit(1); }
+    if (!r.ok) {
+      console.error(r.error);
+      process.exit(1);
+    }
     console.log(r.value);
   } else if (cmd === 'tail') {
     await tail(base);
@@ -114,4 +127,7 @@ async function main() {
   }
 }
 
-main().catch((e) => { console.error(e.message); process.exit(1); });
+main().catch((/** @type {Error} */ e) => {
+  console.error(e.message);
+  process.exit(1);
+});
