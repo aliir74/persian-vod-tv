@@ -425,7 +425,7 @@ function noHtmlValidators(headers) {
 function handler(site) {
   const homeRe = new RegExp(`^https?://${escapeRe(site.home)}`, 'i');
   return (req, res) => {
-    const url = /** @type {string} */ (req.url); // always set on a request
+    const url = String(req.url);
     const ip = req.socket.remoteAddress || '';
     if (!ALLOW.some((p) => ip.startsWith(p))) {
       res.writeHead(403);
@@ -486,7 +486,7 @@ function handler(site) {
       else opts.agent = https.globalAgent;
       let discarded = false;
       const up = https.request(opts, (ur) => {
-        const status = /** @type {number} */ (ur.statusCode); // always set on a response
+        const status = Number(ur.statusCode);
         if (retryShell && attempt < delays.length && [502, 503, 504].includes(status) && ur.headers['retry-after'] === undefined) {
           discarded = true;
           ur.on('error', () => {}); // A reset on this discarded response cannot fail its replacement.

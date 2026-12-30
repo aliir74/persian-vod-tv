@@ -185,6 +185,13 @@ test('old engines that throw on focus calls still move the ring', async () => {
   assert.equal(page.focused(), null);
 });
 
+test('an engine without closest() still makes the player controls reachable', async () => {
+  const page = open(PLAYER, { before: (win) => void Reflect.deleteProperty(win.Element.prototype, 'closest') });
+  player(page.$('video'));
+  await page.tick(200);
+  assert.equal(page.$('#c').getAttribute('tabindex'), '0');
+});
+
 test('without a working MutationObserver the fallback still runs', async () => {
   const page = open(PLAYER, {
     before: (win) =>

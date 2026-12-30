@@ -1,10 +1,12 @@
 // Tests for scripts/tv-key.js against a local TLS WebSocket server with a throwaway certificate.
 'use strict';
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const https = require('node:https');
+const path = require('node:path');
 const { test } = require('node:test');
 const { WebSocketServer } = require('ws');
-const { certificate, listen, run } = require('../test-support/run');
+const { certificate, listen, run, tempDir } = require('../test-support/run');
 
 const identity = certificate(['127.0.0.1']);
 
@@ -57,6 +59,10 @@ test('a refusal, a silent TV, no TV and no address each fail', async () => {
   const nobody = await run('scripts/tv-key.js', [], { TV_IP: '127.0.0.1', TV_KEY_PORT: '1' });
   assert.equal(nobody.status, 1);
   assert.match(nobody.stderr, /ws error/);
+  const plain = path.join(tempDir('tv-key-'), 'plain.js');
+  fs.writeFileSync(plain, "globalThis.WebSocket = class { constructor() { setTimeout(() => this.onerror(new Event('error'))); } };");
+  const unnamed = await run('scripts/tv-key.js', [], { TV_IP: '127.0.0.1', NODE_OPTIONS: `-r ${plain}` });
+  assert.equal(unnamed.stderr, 'ws error error\n', 'an error event without a message');
   const usual = await run('scripts/tv-key.js', [], { TV_IP: '127.0.0.1:1/x' }); // the TV's own port goes last
   assert.match(usual.stderr, /ws error/);
   const unset = await run('scripts/tv-key.js', []);

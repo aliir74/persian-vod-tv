@@ -921,7 +921,7 @@
       markTimer = null;
       var els = toArray(doc.querySelectorAll(adapter.focusable));
       var v = findVideo();
-      var roots = [v && (v.closest('.video-js') || v.parentElement), findOverlay()];
+      var roots = [v && (v.closest ? v.closest('.video-js') || v.parentElement : v.parentElement), findOverlay()];
       roots.forEach(function (root) {
         if (!root) return;
         toArray(root.querySelectorAll('*')).forEach(function (el) {

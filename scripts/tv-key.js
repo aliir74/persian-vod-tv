@@ -47,7 +47,7 @@ function main(keys) {
     }
   };
   ws.onerror = (e) => {
-    console.error('ws error', /** @type {ErrorEvent} */ (e).message);
+    console.error('ws error', ('message' in e && e.message) || e.type);
     process.exit(1);
   };
   ws.onclose = () => {
