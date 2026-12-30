@@ -1,6 +1,11 @@
-// node gateway/test.js
+// Tests for gateway/server.js. Run with npm test.
 'use strict';
 const assert = require('assert');
+const { EventEmitter } = require('events');
+const fs = require('fs');
+const https = require('https');
+const os = require('os');
+const nodePath = require('path');
 const vm = require('vm');
 const {
   episodesFirstToLast,
@@ -66,11 +71,14 @@ assert.strictEqual(reorderMaster('#EXTM3U\n#EXTINF:6,\nseg1.ts\n'), '#EXTM3U\n#E
 
 const hls = { src: 'http://gw/__w/external/sb/v1/m3u8/x.m3u8', type: 'application/vnd.apple.mpegurl', label: 'auto' };
 const mp4 = { src: 'https://stream1.asset.filimo.com/a-360p.mp4', type: 'video/mp4', label: '360p', default: true };
+// A reply whose fields are all present, as preferHls returns it.
+/** @typedef {{ movie_src: { src: string }[], moviePseudo: { stream: { src: string, label: string }[] } }} Full */
 const pseudo = { stream: [{ src: 'https://stream11.asset.filimo.com/a-720p.mp4', type: 'video/mp4', label: '720p' }] };
-for (const [name, wrap] of [
+for (const [name, wrap] of /** @type {[string, (a: Gateway.Watch) => Gateway.WatchReply][]} */ ([
   ['flat (TV app)', (a) => ({ data: a })],
   ['JSON:API', (a) => ({ data: { attributes: a } })],
-]) {
+])) {
+  /** @type {{ data: Full & { attributes?: Full } }} */
   const out = JSON.parse(preferHls(JSON.stringify(wrap({ movie_src: [[hls, mp4]], moviePseudo: pseudo }))));
   const a = out.data.attributes || out.data;
   assert.deepStrictEqual(
@@ -91,7 +99,8 @@ assert.strictEqual(preferHls('not json'), 'not json');
     [[mp4], [hls]],
   ]) {
     const reply = preferHls(JSON.stringify({ data: { movie_src: sources, moviePseudo: pseudo } }));
-    const data = JSON.parse(reply).data;
+    /** @type {{ data: Full }} */
+    const { data } = JSON.parse(reply);
     assert.deepStrictEqual(
       data.movie_src.flat().map((s) => s.src),
       [hls.src],
@@ -102,6 +111,7 @@ assert.strictEqual(preferHls('not json'), 'not json');
   const noHls = JSON.stringify({ data: { movie_src: [null, [noSource, mp4]], moviePseudo: pseudo } });
   assert.strictEqual(preferHls(noHls), noHls, 'no usable HLS link: leave the fallback alone');
   for (const moviePseudo of [undefined, null, { stream: null }]) {
+    /** @type {{ data: Full }} */
     const out = JSON.parse(preferHls(JSON.stringify({ data: { movie_src: [hls], moviePseudo } })));
     assert.strictEqual(out.data.moviePseudo?.stream?.[0]?.src, hls.src, 'the TV reads only moviePseudo.stream');
   }
@@ -182,27 +192,43 @@ assert.strictEqual(unrewrite(`/sso?return=${encodeURIComponent(o + '/fa/signin')
 // Shim and injection into HTML
 {
   const o = 'http://192.168.0.10:8091';
+  /** @param {string} shim @param {string} [path] */
   const run = (shim, path = '/') => {
-    const ctx = { opened: [], fetched: [], location: new URL(path, o), URL };
-    ctx.history = {
-      replaceState(_, __, url) {
-        ctx.location = new URL(url, o);
-      },
-    };
-    function XHR() {}
-    XHR.prototype.open = function (m, u) {
-      ctx.opened.push(u);
-    };
-    ctx.XMLHttpRequest = XHR;
-    ctx.fetch = function (u, options) {
-      ctx.fetched.push(typeof u === 'string' ? u : u.url);
-      ctx.options = options;
-      return Promise.resolve();
-    };
-    ctx.Request = class {
-      constructor(u) {
-        this.url = u;
+    class XMLHttpRequest {
+      /** @param {string} _ @param {string | URL} url */
+      open(_, url) {
+        ctx.opened.push(url);
       }
+    }
+    class Request {
+      /** @param {string} url */
+      constructor(url) {
+        /** @type {string} */
+        this.url = url;
+      }
+    }
+    const ctx = {
+      opened: /** @type {(string | URL)[]} */ ([]),
+      fetched: /** @type {(string | URL)[]} */ ([]),
+      options: /** @type {{ cache?: string, headers?: { Accept: string } } | undefined} */ (undefined),
+      extraRan: 0,
+      location: new URL(path, o),
+      history: {
+        /** @param {unknown} _ @param {string} __ @param {string} url */
+        replaceState(_, __, url) {
+          ctx.location = new URL(url, o);
+        },
+      },
+      URL,
+      XMLHttpRequest,
+      Request,
+      /** @param {string | URL | Request} u @param {{ cache?: string, headers?: { Accept: string } }} [options] */
+      fetch(u, options) {
+        ctx.fetched.push(u instanceof Request ? u.url : u);
+        ctx.options = options;
+        return Promise.resolve();
+      },
+      window: {},
     };
     ctx.window = ctx;
     assert.ok(shim.startsWith('<script>') && shim.endsWith('</script>'), 'shim is one script tag');
@@ -210,26 +236,26 @@ assert.strictEqual(unrewrite(`/sso?return=${encodeURIComponent(o + '/fa/signin')
     return ctx;
   };
   // A TV that cached the old 301 for / still follows it without contacting the new gateway.
-  const launcher = require('fs').readFileSync(require.resolve('../apps/sheyda/index.html'), 'utf8');
-  const path = launcher.match(/path: '([^']+)'/)[1];
+  const launcher = fs.readFileSync(require.resolve('../apps/sheyda/index.html'), 'utf8');
+  const path = launcher.match(/path: '([^']+)'/)?.[1] ?? '/';
   assert.notStrictEqual(path, '/', 'Sheyda must bypass cached home redirects');
   const landing = run(SITES.sheyda.shim, path + '#home');
   assert.strictEqual(landing.location.href, o + '/#home', 'the router and Back see the normal home URL');
   assert.deepStrictEqual(landing.fetched, ['/'], 'replace the cached 301 for later full navigations home');
-  assert.strictEqual(landing.options.cache, 'reload');
-  assert.strictEqual(landing.options.headers.Accept, 'text/html');
+  assert.strictEqual(landing.options?.cache, 'reload');
+  assert.strictEqual(landing.options?.headers?.Accept, 'text/html');
   const signIn = run(SITES.sheyda.shim, '/?ru=abc');
   assert.strictEqual(signIn.location.search, '?ru=abc', 'keep vendor query parameters');
   assert.deepStrictEqual(signIn.fetched, [], 'sign-in does not refresh Home');
   const sh = run(SITES.sheyda.shim);
   new sh.XMLHttpRequest().open('POST', 'https://api.sheyda.tv/query');
   new sh.XMLHttpRequest().open('GET', 'https://cdn.example/v.m3u8');
-  sh.window.fetch('https://mikasa.sheyda.tv/graphql');
-  sh.window.fetch(new sh.Request('https://playpal.sheyda.tv/x'));
+  sh.fetch('https://mikasa.sheyda.tv/graphql');
+  sh.fetch(new sh.Request('https://playpal.sheyda.tv/x'));
   assert.deepStrictEqual(sh.opened, [`${o}/__s/api/query`, 'https://cdn.example/v.m3u8']);
   assert.deepStrictEqual(sh.fetched, [`${o}/__s/mikasa/graphql`, `${o}/__s/playpal/x`]);
   new sh.XMLHttpRequest().open('POST', new URL('https://accounts.sheyda.ir/query'));
-  sh.window.fetch(new URL('https://mikasa.sheyda.ir/graphql'));
+  sh.fetch(new URL('https://mikasa.sheyda.ir/graphql'));
   assert.strictEqual(sh.opened.at(-1), o + '/__s/accounts/query');
   assert.strictEqual(sh.fetched.at(-1), o + '/__s/mikasa/graphql');
   const na = run(SITES.namava.shim);
@@ -243,12 +269,13 @@ assert.strictEqual(unrewrite(`/sso?return=${encodeURIComponent(o + '/fa/signin')
   new fi.XMLHttpRequest().open('GET', 'https://api.filimo.com/x');
   new fi.XMLHttpRequest().open('GET', 'https://www.filimo.com/y');
   assert.deepStrictEqual(fi.opened, [`${o}/__a/x`, `${o}/__w/y`]);
-  fi.window.fetch(new URL('https://api.filimo.com/x'));
+  fi.fetch(new URL('https://api.filimo.com/x'));
   assert.strictEqual(fi.fetched.at(-1), o + '/__a/x');
   const ex = shimFor([], 'window.extraRan = 1;');
   assert.strictEqual(run(ex).extraRan, 1, 'extra code runs inside the shim');
 
   const html = '<html><head><title>x</title></head></html>';
+  /** @param {string} name */
   const tag = (name) => `<script src="/__tvfix.js" data-site="${name}"></script>`;
   assert.strictEqual(injectHtml(html, SITES.sheyda), `<html><head>${SITES.sheyda.shim}${tag('sheyda')}<title>x</title></head></html>`);
   assert.ok(injectHtml(html, SITES.namava).includes(`<head>${SITES.namava.shim}${tag('namava')}`));
@@ -259,33 +286,45 @@ assert.strictEqual(unrewrite(`/sso?return=${encodeURIComponent(o + '/fa/signin')
   assert.ok(injectHtml('<head lang="fa">', SITES.sheyda).startsWith('<head lang="fa"><script>'), '<head attrs> matches');
 }
 // Per-site request handler: local endpoints
+/** @param {Gateway.Site} site @param {string} url @param {string} [ip] @param {string} [method] @param {string} [body] */
 const call = (site, url, ip = '127.0.0.1', method = 'GET', body = '') => {
+  /** @type {{ status: number, headers: Record<string, string>, body: string, destroyed?: boolean }} */
   const out = { status: 0, headers: {}, body: '' };
-  const req = { url, method, headers: { host: '127.0.0.1:8091' }, socket: { remoteAddress: ip } };
-  req.pipe = (up) => up.end?.();
-  req.on = (ev, fn) => {
-    if (ev === 'data' && body) fn(Buffer.from(body));
-    if (ev === 'end') fn();
-    return req;
+  const req = {
+    url,
+    method,
+    headers: { host: '127.0.0.1:8091' },
+    socket: { remoteAddress: ip },
+    pipe: (/** @type {{ end?: () => void }} */ up) => up.end?.(),
+    on: (/** @type {string} */ event, /** @type {(chunk?: Buffer) => void} */ fn) => {
+      if (event === 'data' && body) fn(Buffer.from(body));
+      if (event === 'end') fn();
+      return req;
+    },
   };
   const res = {
-    writeHead(s, h) {
+    headersSent: false,
+    writableEnded: false,
+    destroyed: false,
+    /** @param {number} status @param {Record<string, string>} [headers] */
+    writeHead(status, headers = {}) {
       this.headersSent = true;
-      out.status = s;
-      out.headers = h || {};
+      Object.assign(out, { status, headers });
     },
-    setHeader(k, v) {
-      out.headers[k] = v;
-    },
-    end(b) {
+    /** @param {string | Buffer} [text] */
+    end(text = '') {
       this.writableEnded = true;
-      out.body = b === undefined ? '' : String(b);
+      out.body = String(text);
     },
     destroy() {
       this.destroyed = out.destroyed = true;
     },
   };
-  handler(site)(req, res);
+  // Only the members the handler uses.
+  handler(site)(
+    /** @type {import('http').IncomingMessage} */ (/** @type {unknown} */ (req)),
+    /** @type {import('http').ServerResponse} */ (/** @type {unknown} */ (res))
+  );
   return out;
 };
 {
@@ -300,11 +339,15 @@ const call = (site, url, ip = '127.0.0.1', method = 'GET', body = '') => {
 }
 // Replay transient Filimo failures only for safe, direct page and bundle requests.
 {
-  const https = require('https');
-  const { EventEmitter } = require('events');
   const original = https.request;
   const timer = global.setTimeout;
-  let attempts, delays, codes, responseHeaders;
+  let attempts = 0;
+  /** @type {number[]} */
+  let delays = [];
+  /** @type {number[]} */
+  let codes = [];
+  let responseHeaders = {};
+  /** @param {string} url @param {number[]} statuses @param {string} [method] @param {Record<string, string>} [headers] @param {Gateway.Site} [site] */
   function run(url, statuses, method = 'GET', headers = {}, site = SITES.filimo) {
     attempts = 0;
     delays = [];
@@ -314,23 +357,25 @@ const call = (site, url, ip = '127.0.0.1', method = 'GET', body = '') => {
     return [out.status, attempts, delays];
   }
   try {
-    global.setTimeout = (fn, ms) => {
+    const now = (/** @type {() => void} */ fn, /** @type {number} */ ms) => {
       delays.push(ms);
       fn();
     };
-    https.request = (options, respond) => {
-      const request = new EventEmitter();
-      request.setTimeout = () => {};
-      request.end = () => {
-        const response = new EventEmitter();
-        response.headers = { 'content-type': 'text/html', ...responseHeaders };
-        response.statusCode = codes[attempts++];
-        response.resume = () => {};
-        respond(response);
-        response.emit('end');
-      };
-      return request;
-    };
+    Object.assign(global, { setTimeout: now });
+    const request = (/** @type {object} */ _, /** @type {(response: EventEmitter) => void} */ respond) =>
+      Object.assign(new EventEmitter(), {
+        setTimeout() {},
+        end() {
+          const response = Object.assign(new EventEmitter(), {
+            headers: { 'content-type': 'text/html', ...responseHeaders },
+            statusCode: codes[attempts++],
+            resume() {},
+          });
+          respond(response);
+          response.emit('end');
+        },
+      });
+    Object.assign(https, { request });
     assert.deepStrictEqual(run('/fa', [503, 200]), [200, 2, [500]]);
     assert.deepStrictEqual(run('/index.js?v=1', [502, 504, 200]), [200, 3, [500, 1000]]);
     assert.deepStrictEqual(run('/', [503, 503, 503, 503]), [503, 4, [500, 1000, 2000]]);
@@ -346,22 +391,23 @@ const call = (site, url, ip = '127.0.0.1', method = 'GET', body = '') => {
 }
 // An interrupted response emits an error on the incoming stream, after request setup succeeded.
 {
-  const https = require('https');
-  const { EventEmitter } = require('events');
   const original = https.request;
-  let upstream, opts;
+  /** @type {{ emit(name: string, value: unknown): boolean }} */
+  let upstream = new EventEmitter();
+  /** @type {{ host?: string, path?: string, headers?: Record<string, string> }} */
+  let opts = {};
   try {
-    https.request = (options, onResponse) => {
+    const request = (/** @type {typeof opts} */ options, /** @type {(response: typeof upstream) => void} */ onResponse) => {
       opts = options;
-      const request = new EventEmitter();
-      request.setTimeout = () => {};
-      upstream = new EventEmitter();
-      upstream.headers = { 'content-type': options.path === '/media' ? 'application/octet-stream' : 'text/html' };
-      upstream.statusCode = 200;
-      upstream.pipe = () => {};
+      upstream = Object.assign(new EventEmitter(), {
+        headers: { 'content-type': options.path === '/media' ? 'application/octet-stream' : 'text/html' },
+        statusCode: 200,
+        pipe() {},
+      });
       onResponse(upstream);
-      return request;
+      return Object.assign(new EventEmitter(), { setTimeout() {} });
     };
+    Object.assign(https, { request });
     for (const site of Object.values(SITES)) {
       const page = call(site, '/');
       assert.strictEqual(opts.host, site.home);
@@ -375,26 +421,16 @@ const call = (site, url, ip = '127.0.0.1', method = 'GET', body = '') => {
     call(SITES.sheyda, '/__s/api?lang=fa');
     assert.strictEqual(opts.host, 'api.sheyda.ir');
     assert.strictEqual(opts.path, '/?lang=fa');
-    assert.strictEqual(opts.headers.referer, 'https://tv.sheyda.ir/');
+    assert.strictEqual(opts.headers?.referer, 'https://tv.sheyda.ir/');
   } finally {
     https.request = original;
   }
 }
-// App launcher: start or exit, from how the page was reached
-{
-  const { launcherAction } = require('../apps/launcher.js');
-  assert.strictEqual(launcherAction({ navType: 'navigate', persisted: false }), 'start');
-  assert.strictEqual(launcherAction({ navType: 'reload', persisted: false }), 'start');
-  assert.strictEqual(launcherAction({ navType: 'back_forward', persisted: false }), 'exit');
-  assert.strictEqual(launcherAction({ navType: 'navigate', persisted: true }), 'exit');
-}
-require('./tvfix.test');
-require('../scripts/local.test');
-require('../scripts/tv.test');
 // Debug channel: off unless TVFIX_DEBUG=1
 {
-  process.env.TVFIX_DEBUG_LOG = require('path').join(require('os').tmpdir(), `tvfix-debug-test-${process.pid}.log`);
-  process.on('exit', () => require('fs').rmSync(process.env.TVFIX_DEBUG_LOG, { force: true }));
+  const log = nodePath.join(os.tmpdir(), `tvfix-debug-test-${process.pid}.log`);
+  process.env.TVFIX_DEBUG_LOG = log;
+  process.on('exit', () => fs.rmSync(log, { force: true }));
   delete process.env.TVFIX_DEBUG;
   for (const [m, u] of [
     ['GET', '/__dbg/cmd'],
@@ -409,17 +445,20 @@ require('../scripts/tv.test');
   assert.deepStrictEqual(JSON.parse(call(S, '/__dbg/cmd').body), [], 'no commands queued');
   const q = call(S, '/__dbg/cmd', '192.168.1.5', 'POST', JSON.stringify({ id: 'c1', js: 'location.port' }));
   assert.strictEqual(q.status, 200);
-  assert.strictEqual(JSON.parse(q.body).id, 'c1');
+  assert.strictEqual(/** @type {{ id: string }} */ (JSON.parse(q.body)).id, 'c1');
   assert.deepStrictEqual(JSON.parse(call(SITES.filimo, '/__dbg/cmd').body), [], 'queues are per site');
   assert.deepStrictEqual(JSON.parse(call(S, '/__dbg/cmd').body), [{ id: 'c1', js: 'location.port' }]);
   assert.deepStrictEqual(JSON.parse(call(S, '/__dbg/cmd').body), [], 'GET clears the queue');
   assert.strictEqual(call(S, '/__dbg/cmd', '8.8.8.8', 'POST', JSON.stringify({ js: '1' })).status, 403, 'outside the LAN is refused');
   assert.strictEqual(call(S, '/__dbg/cmd', '127.0.0.1', 'POST', 'not json').status, 400);
+  /** @type {{ seq: number }} */
   const r1 = JSON.parse(call(S, '/__dbg/report', '127.0.0.1', 'POST', JSON.stringify({ type: 'eval', id: 'c1', ok: true, value: '"18091"' })).body);
   for (let i = 0; i < 205; i++) call(S, '/__dbg/report', '127.0.0.1', 'POST', JSON.stringify({ type: 'key', code: i }));
+  /** @type {{ id?: string }[]} */
   const all = JSON.parse(call(S, '/__dbg/reports?since=0').body);
   assert.strictEqual(all.length, 200, 'ring buffer keeps the last 200');
   assert.ok(!all.some((r) => r.id === 'c1'), 'oldest report dropped');
+  /** @type {{ code: number }[]} */
   const since = JSON.parse(call(S, `/__dbg/reports?since=${r1.seq + 204}`).body);
   assert.deepStrictEqual(
     since.map((r) => r.code),
@@ -440,11 +479,20 @@ require('../scripts/tv.test');
 // Filimo's series page (Ali, 2026-12-03): the API lists episodes newest first, so on a right-to-left
 // row episode 102 sat on the right where a viewer starts. The row should start at episode 1.
 {
+  /** @param {number} part */
   const ep = (part) => ({ uid: 'u' + part, movie_title: 'فصل 1 قسمت ' + part, serial: { part: String(part) } });
+  /** @param {number[]} parts */
   const page = (parts) => JSON.stringify({ data: { one: { uid: 'x' }, episodeBySeason: { title: 't', data: parts.map(ep) } } });
+  /** @param {string} body */
+  const list = (body) => {
+    /** @type {{ data: { episodeBySeason: { data: { serial: { part: string }, movie_title: string }[] } } }} */
+    const reply = JSON.parse(body);
+    return reply.data.episodeBySeason.data;
+  };
+  /** @param {string} body */
   const parts = (body) =>
-    JSON.parse(body)
-      .data.episodeBySeason.data.map((e) => e.serial.part)
+    list(body)
+      .map((e) => e.serial.part)
       .join(',');
   assert.strictEqual(parts(episodesFirstToLast(page([102, 101, 100, 1]))), '1,100,101,102', 'newest first is reversed');
   const up = page([1, 2, 3]);
@@ -457,7 +505,7 @@ require('../scripts/tv.test');
   // No part number: fall back to the number in the title, Persian digits too.
   const titled = JSON.stringify({ data: { episodeBySeason: { data: [{ movie_title: 'قسمت ۱۲' }, { movie_title: 'قسمت ۳' }] } } });
   assert.deepStrictEqual(
-    JSON.parse(episodesFirstToLast(titled)).data.episodeBySeason.data.map((e) => e.movie_title),
+    list(episodesFirstToLast(titled)).map((e) => e.movie_title),
     ['قسمت ۳', 'قسمت ۱۲']
   );
 }

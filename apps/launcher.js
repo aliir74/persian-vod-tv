@@ -5,6 +5,7 @@
 'use strict';
 
 // Only the way the page was reached decides, so a fresh app launch can never exit itself.
+/** @param {{ persisted: boolean, navType: string }} nav */
 function launcherAction(nav) {
   if (nav.persisted || nav.navType === 'back_forward') return 'exit';
   return 'start';
@@ -38,7 +39,9 @@ if (typeof window !== 'undefined') {
     });
 
     function fail() {
-      document.getElementById('msg').innerHTML =
+      var msg = document.getElementById('msg');
+      if (!msg) return;
+      msg.innerHTML =
         '<h1>' +
         APP.title +
         '</h1><p>به سرور واسط وصل نشد.</p>' +
@@ -62,7 +65,8 @@ if (typeof window !== 'undefined') {
 
     // pageshow fires on the first load and on a back-forward-cache restore.
     window.addEventListener('pageshow', function (event) {
-      var nav = window.performance && performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
+      var nav =
+        window.performance && performance.getEntriesByType && /** @type {PerformanceNavigationTiming[]} */ (performance.getEntriesByType('navigation'))[0];
       var action = launcherAction({ navType: nav ? nav.type : 'navigate', persisted: event.persisted });
       if (action === 'exit') exitApp();
       else start();

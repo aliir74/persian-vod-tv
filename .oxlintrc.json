@@ -1,0 +1,13 @@
+{
+  "ignorePatterns": ["node_modules", "coverage"],
+  "overrides": [
+    {
+      // Unbuilt ES5 for old TV engines: `catch` needs a name, and startsWith/endsWith came later.
+      "files": ["gateway/tvfix.js", "apps/launcher.js"],
+      "rules": {
+        "no-unused-vars": ["warn", { "caughtErrors": "none" }],
+        "unicorn/prefer-string-starts-ends-with": "off"
+      }
+    }
+  ]
+}

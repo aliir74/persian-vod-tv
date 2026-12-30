@@ -1,4 +1,4 @@
-// Tests for scripts/local.js (the desktop Chrome harness). Run through node gateway/test.js.
+// Tests for scripts/local.js (the desktop Chrome harness). Run with npm test.
 'use strict';
 const assert = require('assert');
 const vm = require('vm');
@@ -58,15 +58,18 @@ assert.throws(() => L.parseStorage('[1]'), /localStorage/);
 
 // Key bridge: Mac keys become remote keys, except typing in a text field; others pass through.
 {
+  /** @type {Record<string, (e: object) => void>} */
   const listeners = {};
+  /** @type {string[]} */
   const sent = [];
   const win = {
-    addEventListener: (type, fn) => {
+    addEventListener: (/** @type {string} */ type, /** @type {() => void} */ fn) => {
       listeners[type] = fn;
     },
-    __tvRemote: (c) => sent.push(c),
+    __tvRemote: (/** @type {string} */ c) => sent.push(c),
   };
   vm.runInNewContext(L.bridgeScript(), { window: win });
+  /** @param {string} key @param {object | null} [target] @param {object} [extra] */
   function press(key, target, extra) {
     const e = Object.assign(
       {
@@ -98,15 +101,65 @@ assert.throws(() => L.parseStorage('[1]'), /localStorage/);
   assert.strictEqual(sent.length, 5);
 }
 
+// The same two page functions called directly, for the paths the generated text cannot show.
+{
+  /** @type {Record<string, (e: object) => void>} */
+  const listeners = {};
+  /** @type {string[]} */
+  const sent = [];
+  const fake = {
+    addEventListener: (/** @type {string} */ type, /** @type {() => void} */ fn) => (listeners[type] = fn),
+    go: (/** @type {string} */ c) => sent.push(c),
+  };
+  Object.assign(globalThis, { window: fake });
+  L.installBridge(L.KEYMAP, 'go');
+  const first = listeners.keydown;
+  L.installBridge(L.KEYMAP, 'go');
+  assert.strictEqual(listeners.keydown, first, 'a second install adds nothing');
+  let stopped = 0;
+  const event = { key: 's', isTrusted: true, target: null, repeat: true, preventDefault() {}, stopImmediatePropagation: () => (stopped += 1) };
+  listeners.keydown(event);
+  assert.deepStrictEqual([sent, stopped], [[], 1], 'a held key is swallowed but sent once');
+  listeners.keydown({ ...event, repeat: false });
+  assert.deepStrictEqual(sent, ['413']);
+  listeners.keyup(event);
+  listeners.keyup({ ...event, key: 'x' });
+  assert.strictEqual(stopped, 3, 'only our own keyup is swallowed');
+  listeners.keydown({ ...event, target: { tagName: 'DIV', isContentEditable: true } });
+  listeners.keydown({ ...event, target: { tagName: 'INPUT' } });
+  assert.strictEqual(stopped, 3, 'typing in an editable box is left alone');
+
+  /** @type {[string, string][]} */
+  const stored = [];
+  const storage = { length: 0, setItem: (/** @type {string} */ k, /** @type {string} */ v) => stored.push([k, v]) };
+  Object.assign(globalThis, { location: { origin: 'http://gw' } });
+  Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true });
+  L.seedStorage('http://other', { a: '1' });
+  assert.deepStrictEqual(stored, []);
+  L.seedStorage('http://gw', { a: '1' });
+  assert.deepStrictEqual(stored, [['a', '1']]);
+  storage.length = 1;
+  L.seedStorage('http://gw', { a: '2' });
+  assert.strictEqual(stored.length, 1);
+  Object.defineProperty(globalThis, 'localStorage', {
+    get() {
+      throw new Error('blocked');
+    },
+  });
+  L.seedStorage('http://gw', { a: '3' });
+}
+
 // Login seed: fills an empty localStorage on the gateway origin only.
 {
+  /** @param {string} origin @param {Record<string, string>} existing */
   function run(origin, existing) {
+    /** @type {Record<string, string>} */
     const store = Object.assign({}, existing);
     const localStorage = {
       get length() {
         return Object.keys(store).length;
       },
-      setItem: (k, v) => {
+      setItem: (/** @type {string} */ k, /** @type {string} */ v) => {
         store[k] = v;
       },
     };

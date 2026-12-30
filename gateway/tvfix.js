@@ -18,18 +18,22 @@
     MediaRewind: 412,
     MediaFastForward: 417,
   };
+  /** @type {Record<number, Tvfix.Dir | undefined>} */
   var DIRS = { 37: 'left', 38: 'up', 39: 'right', 40: 'down' };
   var MEDIA = [KEYS.MediaPlayPause, KEYS.MediaPlay, KEYS.MediaPause, KEYS.MediaStop, KEYS.MediaRewind, KEYS.MediaFastForward];
 
   // The site's home screen: Back there exits the app.
+  /** @type {Record<string, RegExp | undefined>} */
   var HOME = { filimo: /^\/[a-z]{2}\/?$/, sheyda: /^\/?$/, namava: /^\/?$/ };
 
+  /** @param {string} site @param {string} pathname @param {string} search */
   function isHome(site, pathname, search) {
     return !!HOME[site] && HOME[site].test(pathname) && !search;
   }
 
   // state: { site, pathname, search, overlayOpen, hasVideo, paused, fixFocus, scrub, seekable,
   // scrubbing, controlsShown }
+  /** @param {number} keyCode @param {Tvfix.State} state @returns {Tvfix.Action | null} */
   function keyAction(keyCode, state) {
     // Scrubbing (Sheyda): with only arrows and OK, the timeline was out of reach (Left/Right walk
     // the buttons; found on the TV, 2026-12-09). With the player's bar hidden, Left/Right seek and
@@ -55,17 +59,19 @@
       if (keyCode === KEYS.MediaRewind) return { do: 'seek', delta: -10 };
       return { do: 'seek', delta: 10 };
     }
-    if (DIRS[keyCode] || keyCode === KEYS.Enter) {
+    var dir = DIRS[keyCode];
+    if (dir || keyCode === KEYS.Enter) {
       // The fallback only works in the player or an open menu/dialog; browse pages keep the site's
       // own navigation, and a fallback focus left over from the player is dropped.
       if (state.noFallback || (!state.hasVideo && !state.overlayOpen)) return state.fixFocus ? { do: 'release' } : null;
-      if (keyCode === KEYS.Enter) return state.fixFocus ? { do: 'click' } : null;
-      return { do: state.fixFocus ? 'move' : 'defer', dir: DIRS[keyCode] };
+      if (!dir) return state.fixFocus ? { do: 'click' } : null;
+      return { do: state.fixFocus ? 'move' : 'defer', dir: dir };
     }
     return null;
   }
 
   // Clamps to [0, duration]; a live stream (duration NaN or Infinity) has no upper bound.
+  /** @param {number} current @param {number} duration @param {number} delta */
   function seekTarget(current, duration, delta) {
     var t = current + delta;
     if (isFinite(duration) && t > duration) t = duration;
@@ -74,6 +80,7 @@
 
   // Seconds per scrub press; streak counts the presses before it that came in quick succession
   // (holding the key repeats it), so a held key speeds up.
+  /** @param {number} streak */
   function scrubStep(streak) {
     if (streak < 3) return 10;
     if (streak < 8) return 30;
@@ -81,6 +88,7 @@
   }
 
   // action: a media action from keyAction. goBack leaves the player (Stop).
+  /** @param {Tvfix.Player} video @param {Tvfix.Media} action @param {() => void} goBack */
   function applyMedia(video, action, goBack) {
     if (action.do === 'play') video.play();
     else if (action.do === 'pause') video.pause();
@@ -95,7 +103,9 @@
   // exits the app when it is shown again. navigation.currentEntry.index is expected to count only
   // same-origin entries (first gateway page = 0), so the delta is -(navIndex + 1); without that API,
   // walk back to the first entry.
+  /** @param {{ hasTizen: boolean, navIndex?: number, historyLength: number }} o */
   function exitPlan(o) {
+    /** @type {Tvfix.ExitStep[]} */
     var plan = [];
     if (o.hasTizen) plan.push({ how: 'tizen' });
     var delta = typeof o.navIndex === 'number' ? -(o.navIndex + 1) : -(o.historyLength - 1);
@@ -104,6 +114,7 @@
     return plan;
   }
 
+  /** @param {Tvfix.Box} r */
   function centre(r) {
     return { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
   }
@@ -111,6 +122,7 @@
   // Index of the nearest rectangle whose centre lies strictly in direction dir from the centre of
   // from, scored primaryDistance + 2 * crossAxisDistance; -1 when none. Geometric, so RTL needs
   // no special case.
+  /** @param {Tvfix.Box} from @param {Tvfix.Box[]} rects @param {Tvfix.Dir} dir */
   function nextFocus(from, rects, dir) {
     var c = centre(from);
     var best = -1;
@@ -119,7 +131,9 @@
       var p = centre(rects[i]);
       var dx = p.x - c.x;
       var dy = p.y - c.y;
+      /** @type {number} */
       var primary;
+      /** @type {number} */
       var cross;
       if (dir === 'left') {
         primary = -dx;
@@ -149,6 +163,7 @@
   // Elements the fallback may focus: not read-only labels, the progress bar (media keys seek)
   // or the text span inside a button (its button is the target).
   var NOT_TARGET = /(^|\s)(vjs-time-control|vjs-progress-control|vjs-control-text)(\s|$)/;
+  /** @param {Pick<Element, 'className'> & Partial<Pick<Element, 'parentElement' | 'closest'>>} el */
   function isTarget(el) {
     if (NOT_TARGET.test(String(el.className || ''))) return false;
     // Cursor styles are inherited. A button's icon and label are not extra controls.
@@ -156,6 +171,7 @@
     return !(el.closest && el.closest('.vjs-progress-control'));
   }
 
+  /** @param {{ classMutations?: number, activeChanged?: boolean, scrolled?: boolean }} seen */
   function shouldFallback(seen) {
     return !seen.classMutations && !seen.activeChanged && !seen.scrolled;
   }
@@ -183,9 +199,13 @@
   // Arrow inside the search keyboard. keys: the key elements; rowOf(key): its row element.
   // 'moved' (ours), 'edge' (nothing that way, swallow), 'out' (Up above the top row or Down below
   // the last: Filimo moves to the search box or results), null (active item is not a key).
+  /** @type {Tvfix.KeyboardNav} */
   function keyboardNav(doc, dir, keys, rowOf) {
-    var cur = doc.querySelector('.activeItem');
-    if (!cur || keys.indexOf(cur) < 0) return null;
+    var active = doc.querySelector('.activeItem');
+    var cur = keys.filter(function (k) {
+      return k === active;
+    })[0];
+    if (!cur) return null;
     var box = cur.getBoundingClientRect();
     var mid = (box.top + box.bottom) / 2;
     var others = keys.filter(function (k) {
@@ -208,6 +228,10 @@
 
   // Move Filimo's focus classes from cur to next as its own navigation does: one activeRow, one
   // activeItem, and one lastActive per row (the row's remembered position for Up and Down).
+  /**
+   * @template {Tvfix.Classes} K
+   * @param {K} cur @param {K} next @param {(key: K) => Tvfix.Classes | null} rowOf @param {K[]} keys
+   */
   function moveActive(cur, next, rowOf, keys) {
     var from = rowOf(cur);
     var to = rowOf(next);
@@ -216,7 +240,7 @@
     } else {
       cur.classList.remove('activeItem');
       if (from) from.classList.remove('activeRow');
-      to.classList.add('activeRow');
+      if (to) to.classList.add('activeRow');
       keys.forEach(function (k) {
         if (rowOf(k) === to) k.classList.remove('lastActive');
       });
@@ -228,18 +252,21 @@
   // URL (/m/<uid>), and Back from the player returns to that same URL, so after watching another
   // episode the button and title still name the old one. tvfix keeps one source of truth: Back from
   // the player swaps the page to the episode just played, and the row focuses the page's episode.
+  /** @param {string | null} path */
   function filimoRoute(path) {
-    var m = /^\/[a-z]{2}\/([mw])\/([^\/?#]+)/.exec(String(path || ''));
+    var m = /^\/[a-z]{2}\/([mw])\/([^/?#]+)/.exec(String(path || ''));
     return m ? { kind: m[1], uid: m[2] } : null;
   }
   // Arrived on series page path from player page fromPath: the uid the page should show, or null.
+  /** @param {string | null} fromPath @param {string} path @param {(string | null)[]} tileUids */
   function switchAfterPlayer(fromPath, path, tileUids) {
     var from = filimoRoute(fromPath);
     var to = filimoRoute(path);
     if (!from || !to || from.kind !== 'w' || to.kind !== 'm' || from.uid === to.uid) return null;
-    return (tileUids || []).indexOf(from.uid) >= 0 ? from.uid : null; // another series: leave it
+    return tileUids.indexOf(from.uid) >= 0 ? from.uid : null; // another series: leave it
   }
   // "s:e" from a title like "فصل ۱ قسمت ۲۳" (season optional), or null.
+  /** @param {string | null | undefined} text */
   function episodeNumbers(text) {
     var t = String(text || '').replace(/[۰-۹]/g, function (d) {
       return String(d.charCodeAt(0) - 0x6f0);
@@ -251,20 +278,22 @@
   }
   // Index of the tile for the page's own episode: by uid, else by the numbers in the title (a
   // series uid, not an episode uid, loads the episode Filimo picks). -1 when none.
+  /** @param {string | null} pageUid @param {(string | null)[]} tileUids @param {string | null | undefined} title @param {(string | null)[]} tileTitles */
   function pageEpisode(pageUid, tileUids, title, tileTitles) {
-    var i = (tileUids || []).indexOf(pageUid);
+    var i = tileUids.indexOf(pageUid);
     if (i >= 0) return i;
     var want = episodeNumbers(title);
     if (!want) return -1;
-    var titles = (tileTitles || []).map(episodeNumbers);
+    var titles = tileTitles.map(episodeNumbers);
     return titles.indexOf(want);
   }
   // Back in Filimo's player: NextEpisode pushes one history entry per episode, so one step back
   // would replay the previous episode. Steps to the entry before the run of player pages.
+  /** @param {(string | null)[]} urls @param {number} index */
   function playerBackSteps(urls, index) {
     var n = 0;
     for (var i = index; i > 0; i--) {
-      var r = filimoRoute(String(urls[i] || '').replace(/^[a-z]+:\/\/[^\/]+/i, ''));
+      var r = filimoRoute(String(urls[i] || '').replace(/^[a-z]+:\/\/[^/]+/i, ''));
       if (!r || r.kind !== 'w') break;
       n += 1;
     }
@@ -272,13 +301,15 @@
   }
   // Align the last full set of tiles to the right. A partial tile on the right would put
   // the last episode underneath Filimo's on-screen remote on the left.
+  /** @param {number} stride @param {number | undefined} count @param {number | undefined} width */
   function rowLimit(stride, count, width) {
-    if (!(width > 0 && stride > 0 && count > 0)) return Infinity;
+    if (!width || !count || !(width > 0 && stride > 0 && count > 0)) return Infinity;
     var slots = Math.max(1, Math.floor(width / stride));
     return Math.round(Math.max(0, count - slots) * stride);
   }
+  /** @param {number} i @param {number} stride @param {number} [count] @param {number} [width] */
   function rowOffset(i, stride, count, width) {
-    var preceding = width > 0 && width < 2 * stride ? 0 : 1;
+    var preceding = width && width > 0 && width < 2 * stride ? 0 : 1;
     var shift = Math.round(Math.max(0, (i - preceding) * stride));
     return -Math.min(shift, rowLimit(stride, count, width)) + 'px';
   }
@@ -289,21 +320,25 @@
   // resumes and which episode the series page offers.
 
   // The fields of a watch reply that the progress posts need, or null.
+  /** @param {unknown} json @returns {Tvfix.WatchInfo | null} */
   function watchInfo(json) {
     var seen = 0;
+    /** @param {unknown} o @param {number} depth @returns {Tvfix.WatchReply | null} */
     function find(o, depth) {
       if (!o || typeof o !== 'object' || depth > 4 || ++seen > 500) return null;
-      if (o.watch_action && typeof o.watch_action === 'object') return o;
-      for (var k in o) {
-        if (Object.prototype.hasOwnProperty.call(o, k)) {
-          var r = find(o[k], depth + 1);
+      var fields = /** @type {Record<string, unknown>} */ (o);
+      if (fields.watch_action && typeof fields.watch_action === 'object') return /** @type {Tvfix.WatchReply} */ (/** @type {unknown} */ (o));
+      for (var k in fields) {
+        if ({}.hasOwnProperty.call(fields, k)) {
+          var r = find(fields[k], depth + 1);
           if (r) return r;
         }
       }
       return null;
     }
     var w = find(json, 0);
-    var visit = w && w.watch_action.visit_url;
+    if (!w) return null;
+    var visit = w.watch_action.visit_url;
     if (!visit || !visit.formAction) return null;
     var cast = w.watch_action.cast_skip_arr || {};
     var next = w.next_part || {};
@@ -318,11 +353,13 @@
     };
   }
 
+  /** @param {unknown} body */
   function isStatBody(body) {
     return typeof body === 'string' && /(^|&)data(%5B|\[)user_stat(%5D|\])=/.test(body);
   }
 
   // The post body, in the player's own format.
+  /** @param {Pick<Tvfix.WatchInfo, 'movieId' | 'movieType' | 'frmId'>} info @param {{ time: number, buffered: number, paused: boolean }} stat */
   function statBody(info, stat) {
     var one = {
       current_buffer_length: stat.buffered || stat.time,
@@ -334,7 +371,7 @@
     return [
       'data%5Buser_stat%5D=' + encodeURIComponent(JSON.stringify([one])),
       'movie_id=' + encodeURIComponent(info.movieId || ''),
-      'movie_type=' + encodeURIComponent(info.movieType || ''),
+      'movie_type=' + encodeURIComponent(info.movieType),
       'frm-id=' + encodeURIComponent(info.frmId == null ? '' : info.frmId),
     ].join('&');
   }
@@ -343,7 +380,9 @@
   // Filimo keeps offering a finished episode, so the series page moves on to the next one.
   // From uid, the first episode along the chain of finished ones that is not finished itself; null
   // when uid is not finished.
+  /** @param {Tvfix.Finished | null} finished @param {string} uid @returns {string | null} */
   function nextUnwatched(finished, uid) {
+    /** @type {Record<string, boolean>} */
     var seen = {};
     var cur = uid;
     while (finished && finished[cur] && finished[cur].next && !seen[cur]) {
@@ -353,10 +392,12 @@
     return cur === uid || seen[cur] ? null : cur;
   }
   // Keeps the newest max entries.
+  /** @param {Tvfix.Finished} finished @param {number} max */
   function pruneFinished(finished, max) {
-    var uids = Object.keys(finished || {}).sort(function (x, y) {
+    var uids = Object.keys(finished).sort(function (x, y) {
       return finished[y].at - finished[x].at;
     });
+    /** @type {Tvfix.Finished} */
     var out = {};
     uids.slice(0, max).forEach(function (u) {
       out[u] = finished[u];
@@ -366,6 +407,7 @@
 
   // True once playback is in the credits: from Filimo's credits mark (where its "next episode"
   // button shows), else the last 5% of the episode.
+  /** @param {number} t @param {number} duration @param {number} castS */
   function inCredits(t, duration, castS) {
     if (!(t > 0)) return false;
     if (castS > 0 && (!(duration > 0) || castS < duration)) return t >= castS;
@@ -375,6 +417,7 @@
   // Per-site selectors. Start values; Task 3.3 tunes them on the TV.
   var FOCUSABLE =
     '[role=button],[role=menuitem],[role=menuitemradio],[role=option],[role=tab],' + '.vjs-control,.vjs-menu-item,button,a[href],input,select,textarea';
+  /** @type {Record<Tvfix.Site, Tvfix.Adapter>} */
   var ADAPTERS = {
     filimo: {
       // Filimo's own Back leaves the player even with its subtitle menu open (chunk 6, keyCode
@@ -392,7 +435,7 @@
       // draws its own letter keys (seen on the TV, 2026-12-02). Read-only keeps it shut; Filimo's
       // keys set the value through React and still type.
       fixInputs: function (doc) {
-        var box = doc.getElementById('searchInput');
+        var box = /** @type {HTMLInputElement | null} */ (doc.getElementById('searchInput'));
         // Scopes the keyboard CSS below to the search page.
         var root = doc.documentElement;
         if (root && root.classList) root.classList[box ? 'add' : 'remove']('tvfix-search');
@@ -459,6 +502,7 @@
   var RING = 'outline: 4px solid #fff !important; outline-offset: 3px !important; ' + 'box-shadow: 0 0 0 8px rgba(0,0,0,.55) !important;';
 
   // A video.js menu closes when its lock class goes; anything else gets an Escape key.
+  /** @param {HTMLElement | null} el @param {Tvfix.Win} win */
   function closeOverlayDefault(el, win) {
     if (!el) return;
     if (el.classList && el.classList.contains('vjs-lock-showing')) {
@@ -473,54 +517,68 @@
     }
   }
 
+  /** @template T @param {ArrayLike<T>} list @returns {T[]} */
   function toArray(list) {
-    return Array.prototype.slice.call(list || []);
+    return [].slice.call(list);
   }
 
+  /** @param {Tvfix.Win} win @param {string} site @returns {Tvfix.Installed} */
   function install(win, site) {
     if (win.__tvfix) return win.__tvfix;
     var doc = win.document;
-    var adapter = ADAPTERS[site] || ADAPTERS.sheyda;
+    var adapter = ADAPTERS[/** @type {Tvfix.Site} */ (site)] || ADAPTERS.sheyda;
     var fixFocus = false;
+    /** @type {HTMLElement | null} */
     var focused = null;
+    /** @type {Record<number, boolean>} */
     var handled = {};
     var scrolls = 0;
+    /** @type {number | null} */
     var markTimer = null;
     var dbgOn = false;
+    /** @type {object[]} */
     var dbgEarly = [];
+    /** @type {HTMLVideoElement | null} */
     var scrubVideo = null;
     var scrubStreak = 0;
     var lastScrub = 0;
     var scrubDirection = 0;
     var arrowSequence = 0;
 
+    /** @param {Element} el */
     function rectOf(el) {
       return el.getBoundingClientRect();
     }
 
+    /** @param {Element | null} el */
     function connected(el) {
       return !!el && doc.documentElement.contains(el);
     }
 
+    /** @param {Element} el */
     function displayed(el) {
       // Sheyda fades the controls' container without removing its buttons from the layout.
-      for (var p = el; p; p = p.parentElement) {
+      /** @type {Element | null} */
+      var p = /** @type {Element | null} */ (el);
+      for (; p; p = p.parentElement) {
         var cs = win.getComputedStyle(p);
         if (cs.opacity === '0' || cs.visibility === 'hidden' || cs.display === 'none') return false;
       }
       return true;
     }
 
+    /** @param {Element} el */
     function visible(el) {
-      if (!el || !el.getBoundingClientRect) return false;
       var r = rectOf(el);
       if (!(r.width > 0 && r.height > 0)) return false;
       if (r.right <= 0 || r.bottom <= 0 || r.left >= win.innerWidth || r.top >= win.innerHeight) return false;
       return displayed(el);
     }
 
+    /** @returns {HTMLElement | null} */
     function findOverlay() {
       for (var i = 0; i < adapter.overlay.length; i++) {
+        /** @type {HTMLElement[]} */
         var els = toArray(doc.querySelectorAll(adapter.overlay[i]));
         for (var j = 0; j < els.length; j++) if (visible(els[j])) return els[j];
       }
@@ -534,13 +592,13 @@
     }
 
     // Ignore small background videos. A Namava trailer fills only 40% of the screen.
+    /** @param {boolean} [standby] @returns {HTMLVideoElement | null} */
     function findVideo(standby) {
       var vids = toArray(doc.querySelectorAll('video'));
       // Tizen can remove layout before visibilitychange. Never guess between two videos.
       if (standby && vids.length === 1) return vids[0];
       var minimum = win.innerWidth * win.innerHeight * (adapter.dialogPlayer && findOverlay() ? 0.25 : 0.5);
       for (var i = 0; i < vids.length; i++) {
-        if (!connected(vids[i])) continue;
         var r = rectOf(vids[i]);
         var w = Math.min(r.right, win.innerWidth) - Math.max(r.left, 0);
         var h = Math.min(r.bottom, win.innerHeight) - Math.max(r.top, 0);
@@ -550,17 +608,19 @@
     }
 
     // The player's own controls (bar, skip prompt, error screen) are on screen.
+    /** @param {HTMLVideoElement | null} v */
     function controlsShown(v) {
       var root = v && v.parentElement;
       return !!root && toArray(root.querySelectorAll('button')).some(visible);
     }
 
     // The timeline: the bar whose first child is the played part, sized as a percentage.
+    /** @param {HTMLVideoElement} v */
     function findTimeline(v) {
       var root = v && v.parentElement;
       if (!root) return null;
       var bars = toArray(root.querySelectorAll('div')).filter(function (d) {
-        var c = d.firstElementChild;
+        var c = /** @type {HTMLElement | null} */ (d.firstElementChild);
         return !!c && /%$/.test(c.style.width || '') && rectOf(d).width > 400;
       });
       return bars[0] || null;
@@ -576,6 +636,7 @@
       scrubStreak = 0;
     }
 
+    /** @param {HTMLVideoElement} v @param {number} direction */
     function scrub(v, direction) {
       var now = Date.now();
       scrubStreak = scrubVideo === v && scrubDirection === direction && now - lastScrub < SCRUB_CHAIN_MS ? scrubStreak + 1 : 0;
@@ -587,7 +648,8 @@
       v.currentTime = seekTarget(v.currentTime, v.duration, direction * scrubStep(scrubStreak));
       // The player shows its bar on mouse movement and hides it again after a few seconds.
       try {
-        v.parentElement.dispatchEvent(new win.MouseEvent('mousemove', { bubbles: true, clientX: win.innerWidth / 2, clientY: win.innerHeight / 2 }));
+        if (v.parentElement)
+          v.parentElement.dispatchEvent(new win.MouseEvent('mousemove', { bubbles: true, clientX: win.innerWidth / 2, clientY: win.innerHeight / 2 }));
       } catch (e) {
         /* old engine */
       }
@@ -595,6 +657,7 @@
       if (bar) bar.setAttribute('data-tvfix-scrub', '');
     }
 
+    /** @returns {Tvfix.State} */
     function readState() {
       var v = findVideo();
       return {
@@ -651,6 +714,7 @@
       next();
     }
 
+    /** @param {HTMLElement} el */
     function setFocus(el) {
       if (focused && focused !== el && focused.removeAttribute) focused.removeAttribute('data-tvfix-focus');
       el.setAttribute('data-tvfix-focus', '');
@@ -689,11 +753,10 @@
       return { left: x, top: y, right: x, bottom: y };
     }
 
-    // Where the site's own focus is: its highlight class, else tvfix's last element, else the centre.
+    // Where the site's own focus is: its highlight class, else the centre.
     function startRect() {
       var el = adapter.siteFocus ? doc.querySelector(adapter.siteFocus) : null;
-      if (visible(el)) return rectOf(el);
-      if (connected(focused)) return rectOf(focused);
+      if (el && visible(el)) return rectOf(el);
       return viewportCentre();
     }
 
@@ -705,9 +768,11 @@
       return v && v.parentElement;
     }
 
+    /** @param {Tvfix.Box} from @param {Tvfix.Dir} dir @param {Element} scope */
     function pick(from, dir, scope) {
-      if (!scope) return null;
-      var els = toArray(scope.querySelectorAll(adapter.focusable + ',[tabindex="0"]')).filter(function (el) {
+      /** @type {ArrayLike<HTMLElement & { disabled?: boolean }>} */
+      var found = scope.querySelectorAll(adapter.focusable + ',[tabindex="0"]');
+      var els = toArray(found).filter(function (el) {
         return !el.disabled && isTarget(el) && visible(el);
       });
       var i = nextFocus(from, els.map(rectOf), dir);
@@ -715,6 +780,7 @@
     }
 
     // Arrow in site-focus mode: let the site act, then take over only if nothing changed.
+    /** @param {Tvfix.Dir} dir */
     function deferArrow(dir) {
       var scope = focusScope();
       if (!scope) return;
@@ -741,11 +807,12 @@
           scrolled: scrolls !== scrollsBefore || win.scrollX !== sx || win.scrollY !== sy,
         };
         if (!shouldFallback(seen) || seq !== arrowSequence || scope !== focusScope()) return;
-        var el = pick(startRect(), dir, scope);
+        var el = scope && pick(startRect(), dir, scope);
         if (el) setFocus(el);
       }, DEFER_MS);
     }
 
+    /** @param {Tvfix.Action} action */
     function perform(action) {
       var what = action.do;
       if (what === 'close-overlay') return adapter.closeOverlay(findOverlay(), win);
@@ -755,7 +822,8 @@
         if (focused) focused.click();
         return;
       }
-      if (what === 'play' || what === 'pause' || what === 'seek' || what === 'stop') {
+      if (action.do === 'play' || action.do === 'pause' || action.do === 'seek' || action.do === 'stop') {
+        /** @type {HTMLElement | null} */
         var btn = adapter.playButton && (what === 'play' || what === 'pause') ? doc.querySelector(adapter.playButton) : null;
         if (btn) return btn.click();
         var v = findVideo();
@@ -764,14 +832,16 @@
       // swallow: nothing to do
     }
 
+    /** @param {KeyboardEvent} e */
     function onKeyDown(e) {
       var code = e.keyCode;
       arrowSequence += 1;
       // Counted on the page it was pressed on: Back from the player lands before the reset.
       if (win.location.pathname === visitPath) keysThisVisit += 1;
+      var scope = fixFocus ? focusScope() : null;
       if (fixFocus) {
-        var scope = focusScope();
-        if (code === KEYS.Back || !scope || !scope.contains(focused) || !visible(focused) || focused.disabled) leaveFixFocus();
+        var held = /** @type {(HTMLElement & { disabled?: boolean }) | null} */ (focused);
+        if (code === KEYS.Back || !scope || !held || !scope.contains(held) || !visible(held) || held.disabled) leaveFixFocus();
       }
       if (
         scrubVideo &&
@@ -788,9 +858,10 @@
         var pv = findVideo();
         if (pv && !findOverlay()) saveProgress(pv, code === KEYS.Back ? 'back' : 'stop', false);
       }
-      if (adapter.keyboardNav && DIRS[code]) {
+      var arrow = DIRS[code];
+      if (adapter.keyboardNav && adapter.keyboardKeys && arrow) {
         var keys = toArray(doc.querySelectorAll(adapter.keyboardKeys));
-        var res = adapter.keyboardNav(doc, DIRS[code], keys, function (k) {
+        var res = adapter.keyboardNav(doc, arrow, keys, function (k) {
           return k.closest('ul');
         });
         if (res === 'moved' || res === 'edge') {
@@ -814,12 +885,14 @@
         e.preventDefault();
         e.stopImmediatePropagation();
         handled[code] = true;
-        return scrub(findVideo(), action.delta);
+        var sv = findVideo();
+        if (sv) scrub(sv, action.delta);
+        return;
       }
       if (action.do === 'defer') return deferArrow(action.dir);
       if (action.do === 'move') {
-        var from = connected(focused) ? rectOf(focused) : startRect();
-        var el = pick(from, action.dir, scope);
+        var from = focused && connected(focused) ? rectOf(focused) : startRect();
+        var el = scope && pick(from, action.dir, scope);
         // Nothing further that way: hand focus back to the site and let it have this key.
         if (!el) return leaveFixFocus();
         e.preventDefault();
@@ -833,6 +906,7 @@
       perform(action);
     }
 
+    /** @param {KeyboardEvent} e */
     function onKeyUp(e) {
       if (!handled[e.keyCode]) return;
       delete handled[e.keyCode];
@@ -847,7 +921,7 @@
       markTimer = null;
       var els = toArray(doc.querySelectorAll(adapter.focusable));
       var v = findVideo();
-      var roots = [v && (v.closest ? v.closest('.video-js') || v.parentElement : v.parentElement), findOverlay()];
+      var roots = [v && (v.closest('.video-js') || v.parentElement), findOverlay()];
       roots.forEach(function (root) {
         if (!root) return;
         toArray(root.querySelectorAll('*')).forEach(function (el) {
@@ -865,10 +939,13 @@
     var RESTORE_DELAY_MS = 600; // Filimo sets its first focus about 500 ms after the data lands
     var RETRY_MS = 200;
     var RETRY_MAX = 25; // Filimo's first focus is a class change, which the observer below never sees
+    /** @type {string | null} */
     var visitPath = null;
+    /** @type {string | null} */
     var arrivedFrom = null; // the page before this visit
     var restoreState = 'idle'; // idle | waiting | done, per visit to a series page
     var retries = 0;
+    /** @type {number | null} */
     var retryTimer = null;
     var keysThisVisit = 0; // any key on the page means the viewer took over: no restore
     try {
@@ -876,22 +953,28 @@
     } catch (e) {
       /* storage off */
     } // old memory
-    function episodeTiles() {
-      return toArray(doc.querySelectorAll(adapter.episodes.tiles)).filter(function (t) {
-        return adapter.episodes.episode.test(t.textContent || '');
+    /** @param {Tvfix.Episodes} episodes */
+    function episodeTiles(episodes) {
+      return toArray(doc.querySelectorAll(episodes.tiles)).filter(function (t) {
+        return episodes.episode.test(t.textContent);
       });
     }
+    /** @param {Element} t */
     function tileUid(t) {
       var r = filimoRoute(t.getAttribute('route'));
       return r ? r.uid : null;
     }
+    /** @param {Element} el @returns {HTMLElement | null} */
     function tileRow(el) {
       return el.closest('.selectableRow');
     }
     // Filimo writes a new inline margin on Left/Right. Only clamp overscroll, leaving the
     // site's own focus, transitions and middle-of-row scrolling alone.
+    /** @type {HTMLElement | null} */
     var watchedRow = null;
+    /** @type {MutationObserver | null} */
     var scrollObserver = null;
+    /** @param {HTMLElement | null} row */
     function watchRow(row) {
       if (row === watchedRow) return;
       if (scrollObserver) scrollObserver.disconnect();
@@ -907,6 +990,7 @@
       });
       scrollObserver.observe(row, { attributes: true, attributeFilter: ['style'] });
     }
+    /** @param {string} path */
     function notePath(path) {
       try {
         arrivedFrom = win.sessionStorage.getItem(LAST_PATH_KEY);
@@ -917,23 +1001,27 @@
     }
     // Swap the page to another episode without a new history entry; Filimo's router reads the URL
     // on popstate and loads that episode (checked in Chrome, 2026-12-06).
+    /** @param {string} uid */
     function showEpisode(uid) {
-      var path = win.location.pathname.replace(/\/m\/[^\/?#]+/, '/m/' + uid);
-      win.history.replaceState(win.history.state, '', path + win.location.search);
+      var path = win.location.pathname.replace(/\/m\/[^/?#]+/, '/m/' + uid);
+      var state = /** @type {{ state: unknown }} */ (win.history).state;
+      win.history.replaceState(state, '', path + win.location.search);
+      /** @type {Event} */
       var ev;
       try {
-        ev = new win.PopStateEvent('popstate', { state: win.history.state });
+        ev = new win.PopStateEvent('popstate', { state: state });
       } catch (e) {
         ev = doc.createEvent('Event');
         ev.initEvent('popstate', false, false);
       }
       win.dispatchEvent(ev);
     }
-    function restoreEpisode() {
-      var tiles = episodeTiles();
+    /** @param {Tvfix.Episodes} episodes */
+    function restoreEpisode(episodes) {
+      var tiles = episodeTiles(episodes);
       var cur = doc.querySelector('.activeItem');
       var page = filimoRoute(win.location.pathname);
-      var title = doc.querySelector(adapter.episodes.title);
+      var title = doc.querySelector(episodes.title);
       var i = pageEpisode(
         page && page.uid,
         tiles.map(tileUid),
@@ -947,7 +1035,7 @@
       // A series link can name the show while its title and Play button name an episode.
       // Wait until the new page has settled before relying on the title.
       if (page && tileUid(tiles[i]) !== page.uid && adapter.progress) {
-        var next = nextUnwatched(readFinished(), tileUid(tiles[i]));
+        var next = nextUnwatched(readFinished(), tileUid(tiles[i]) || '');
         if (next && next !== page.uid) return showEpisode(next);
       }
       if (tiles.indexOf(cur) >= 0) return;
@@ -959,7 +1047,8 @@
       watchRow(row);
       row.style.marginRight = rowOffset(items.indexOf(tiles[i]), stride, items.length, row.parentElement.clientWidth);
     }
-    function checkRestore() {
+    /** @param {Tvfix.Episodes} episodes */
+    function checkRestore(episodes) {
       var path = win.location.pathname;
       if (path !== visitPath) {
         watchRow(null);
@@ -969,8 +1058,8 @@
         retries = 0;
         keysThisVisit = 0;
       }
-      if (restoreState !== 'idle' || !adapter.episodes.page.test(path)) return;
-      var tiles = episodeTiles();
+      if (restoreState !== 'idle' || !episodes.page.test(path)) return;
+      var tiles = episodeTiles(episodes);
       if (tiles.length < 1) return; // page still loading; new elements call this again
       watchRow(tileRow(tiles[0]));
       var played = keysThisVisit > 0 ? null : switchAfterPlayer(arrivedFrom, path, tiles.map(tileUid));
@@ -978,7 +1067,7 @@
       if (!played && keysThisVisit === 0 && adapter.progress) {
         var here = filimoRoute(path);
         played = here && nextUnwatched(readFinished(), here.uid);
-        if (played) noteProgress('series page ' + here.uid + ' finished, showing ' + played);
+        if (here && played) noteProgress('series page ' + here.uid + ' finished, showing ' + played);
       }
       if (played) {
         restoreState = 'done';
@@ -990,7 +1079,7 @@
           retries += 1;
           retryTimer = win.setTimeout(function () {
             retryTimer = null;
-            checkRestore();
+            checkRestore(episodes);
           }, RETRY_MS);
         }
         return;
@@ -999,7 +1088,7 @@
       win.setTimeout(function () {
         if (win.location.pathname !== path) return;
         restoreState = 'done';
-        restoreEpisode();
+        restoreEpisode(episodes);
       }, RESTORE_DELAY_MS);
     }
 
@@ -1007,12 +1096,13 @@
       if (scrubVideo && !connected(scrubVideo)) endScrub();
       if (fixFocus && !connected(focused)) leaveFixFocus();
       if (adapter.fixInputs) adapter.fixInputs(doc); // at once, before the keyboard can open
-      if (adapter.episodes) checkRestore();
+      if (adapter.episodes) checkRestore(adapter.episodes);
       if (markTimer === null) markTimer = win.setTimeout(markFocusables, MARK_DEBOUNCE_MS);
     }
 
     // Debug channel, only when the gateway runs with TVFIX_DEBUG=1 (it answers 404 otherwise).
     // Errors seen before the probe answers wait in dbgEarly.
+    /** @param {object} obj */
     function dbgSend(obj) {
       if (!dbgOn) {
         if (dbgEarly.length < 50) dbgEarly.push(obj);
@@ -1028,7 +1118,9 @@
       }
     }
 
+    /** @param {unknown} v @param {number} max */
     function stringify(v, max) {
+      /** @type {string | undefined} */
       var out;
       try {
         out = JSON.stringify(v);
@@ -1044,6 +1136,7 @@
     function snapshot() {
       var html = '';
       try {
+        /** @type {string[]} */
         var css = [];
         toArray(doc.styleSheets).forEach(function (sheet) {
           if (sheet.href) return;
@@ -1059,9 +1152,9 @@
             /* cross-origin */
           }
         });
-        var root = doc.documentElement.cloneNode(true);
+        var root = /** @type {HTMLElement} */ (doc.documentElement.cloneNode(true));
         toArray(root.querySelectorAll('script,style')).forEach(function (el) {
-          el.parentNode.removeChild(el);
+          if (el.parentNode) el.parentNode.removeChild(el);
         });
         var st = doc.createElement('style');
         st.textContent = css.join('\n');
@@ -1080,21 +1173,32 @@
       };
     }
 
+    /** @param {Tvfix.Command} cmd */
     function runCommand(cmd) {
+      /** @param {boolean} ok @param {unknown} v */
       var reply = function (ok, v) {
+        /** @type {{ type: 'eval', id: string, ok: boolean, value?: string, error?: string }} */
         var r = { type: 'eval', id: cmd.id, ok: ok };
         if (ok) r.value = stringify(v, cmd.js === 'snapshot' ? SNAPSHOT_MAX : DEBUG_VALUE_MAX);
-        else r.error = String((v && v.stack) || v);
+        else {
+          var thrown = /** @type {{ stack?: string } | null | undefined} */ (v);
+          r.error = String((thrown && thrown.stack) || v);
+        }
         dbgSend(r);
       };
       if (cmd.js === 'snapshot') return reply(true, snapshot());
       try {
-        var v = (0, eval)(cmd.js);
-        if (v && typeof v.then === 'function')
-          v.then(
+        // Running code sent by the developer is what the debug channel is for; the gateway only
+        // offers it with TVFIX_DEBUG=1.
+        // oxlint-disable-next-line no-eval
+        var v = /** @type {unknown} */ ((0, eval)(cmd.js));
+        var later = /** @type {PromiseLike<unknown> | null | undefined} */ (v);
+        if (later && typeof later.then === 'function')
+          later.then(
             function (x) {
               reply(true, x);
             },
+            /** @param {unknown} err */
             function (err) {
               reply(false, err);
             }
@@ -1120,6 +1224,7 @@
           dbgEarly = [];
           early.forEach(dbgSend);
         }
+        /** @type {Tvfix.Command[]} */
         var cmds = [];
         try {
           cmds = JSON.parse(x.responseText);
@@ -1138,29 +1243,34 @@
     // Filimo progress saves (see watchInfo). tvfix sits after the gateway shim, so the URLs seen
     // here are the site's own; every post address is kept as a gateway path (/__w/..., /__a/...).
     var LOG_KEY = 'tvfix.progressLog'; // localStorage: survives a reload or an app restart
+    /** @type {Tvfix.Progress} */
     var progress = { info: null, watchUid: null, statUrl: null, used: {}, credits: false, hiddenAt: 0, last: null, log: [] };
     try {
-      progress.log = JSON.parse(win.localStorage.getItem(LOG_KEY)) || [];
+      progress.log = JSON.parse(win.localStorage.getItem(LOG_KEY) || 'null') || [];
     } catch (e) {
       progress.log = [];
     }
+    /** @param {string | URL | undefined} url */
     function gatewayPath(url) {
       var u = String(url || '');
       if (u.indexOf(win.location.origin) === 0) u = u.slice(win.location.origin.length);
-      else if (/^https?:\/\/(www\.)?filimo\.com/i.test(u)) u = '/__w' + u.replace(/^https?:\/\/[^\/]+/, '');
-      else if (/^https?:\/\/api\.filimo\.com/i.test(u)) u = '/__a' + u.replace(/^https?:\/\/[^\/]+/, '');
+      else if (/^https?:\/\/(www\.)?filimo\.com/i.test(u)) u = '/__w' + u.replace(/^https?:\/\/[^/]+/, '');
+      else if (/^https?:\/\/api\.filimo\.com/i.test(u)) u = '/__a' + u.replace(/^https?:\/\/[^/]+/, '');
       else if (/^https?:/i.test(u)) return null;
       if (u.charAt(0) !== '/') u = '/' + u;
       return /^\/__[wa]\//.test(u) ? u : '/__w' + u;
     }
+    /** @param {XMLHttpRequest} x @returns {unknown} */
     function replyJson(x) {
-      if (x.response && typeof x.response === 'object') return x.response;
+      var response = /** @type {{ response: unknown }} */ (x).response;
+      if (response && typeof response === 'object') return response;
       try {
         return JSON.parse(x.responseText);
       } catch (e) {
         return null;
       }
     }
+    /** @param {string} what */
     function noteProgress(what) {
       progress.log.push(new Date().toISOString().slice(11, 19) + ' ' + what);
       if (progress.log.length > 60) progress.log.shift();
@@ -1175,13 +1285,15 @@
     // full length from the credits mark was dropped, 2026-12-09), so every post sends the real time.
     var FINISHED_KEY = 'tvfix.finished';
     var FINISHED_MAX = 100;
+    /** @returns {Tvfix.Finished} */
     function readFinished() {
       try {
-        return JSON.parse(win.localStorage.getItem(FINISHED_KEY)) || {};
+        return JSON.parse(win.localStorage.getItem(FINISHED_KEY) || 'null') || {};
       } catch (e) {
         return {};
       }
     }
+    /** @param {Tvfix.Finished} map */
     function writeFinished(map) {
       try {
         win.localStorage.setItem(FINISHED_KEY, JSON.stringify(pruneFinished(map, FINISHED_MAX)));
@@ -1189,13 +1301,16 @@
         /* storage off */
       }
     }
+    /** @param {string | null} uid */
     function onPlayer(uid) {
       var route = filimoRoute(win.location.pathname);
-      return route && route.kind === 'w' && route.uid === uid;
+      return !!route && route.kind === 'w' && route.uid === uid;
     }
+    /** @param {HTMLVideoElement | null} v @param {boolean} [standby] @returns {v is HTMLVideoElement} */
     function currentVideo(v, standby) {
-      return v && onPlayer(progress.watchUid) && v === findVideo(standby);
+      return !!v && onPlayer(progress.watchUid) && v === findVideo(standby);
     }
+    /** @param {HTMLVideoElement | null} v @param {string} why @param {boolean} beacon */
     function saveProgress(v, why, beacon) {
       var p = progress;
       if (!p.info || !p.statUrl || !currentVideo(v, why === 'hidden' || why === 'pagehide') || !(v.currentTime > 0)) return;
@@ -1225,12 +1340,14 @@
       x.setRequestHeader('content-type', 'application/x-www-form-urlencoded; charset=UTF-8');
       x.send(body);
     }
+    /** @param {XMLHttpRequest} x */
     function onStatReply(x) {
-      var j = replyJson(x);
+      var j = /** @type {Tvfix.StatReply | null} */ (replyJson(x));
       var post = j && j.visitpost;
       if (post && post.type === 'success' && post.formAction) progress.statUrl = gatewayPath(post.formAction) || progress.statUrl;
       noteProgress('reply ' + x.status + (post ? ' ' + post.type : ''));
     }
+    /** @param {XMLHttpRequest} x @param {string} uid */
     function onWatchReply(x, uid) {
       var info = watchInfo(replyJson(x));
       if (!info) return;
@@ -1239,13 +1356,13 @@
       progress.used = {};
       progress.statUrl = gatewayPath(info.statUrl);
       var map = readFinished();
-      if (map[info.movieId]) {
+      if (info.movieId && map[info.movieId]) {
         delete map[info.movieId];
         writeFinished(map);
       }
       progress.credits = false;
       progress.last = null;
-      var saved = info.saved || {};
+      var saved = info.saved || /** @type {Tvfix.Position} */ ({});
       noteProgress('watch ' + info.movieId + ' saved=' + saved.last_second + 's/' + saved.percent + '% cast_s=' + info.castS + ' next=' + info.nextUid);
     }
     function installProgress() {
@@ -1254,7 +1371,9 @@
       var proto = XHR.prototype;
       var open = proto.open;
       var send = proto.send;
+      /** @type {Tvfix.Request | null} */
       var latestWatch = null;
+      /** @type {(this: XMLHttpRequest, method: string, url: string | URL) => void} */
       proto.open = function (method, url) {
         var path = gatewayPath(url);
         // The player posts to the address it was given first; after a tvfix post the server
@@ -1271,29 +1390,32 @@
           path = progress.statUrl;
         }
         this.__tvfixReq = { method: String(method).toUpperCase(), url: String(url), path: path };
-        return open.apply(this, arguments);
+        return open.apply(this, /** @type {Parameters<typeof open>} */ (/** @type {unknown} */ (arguments)));
       };
       proto.send = function (body) {
         var req = this.__tvfixReq;
         var x = this;
         var watch = req && /partner\/TV\/watch\/uid\/([^/?#]+)/i.exec(req.url);
-        if (req && req.method === 'POST' && isStatBody(body) && req.path && req.path === progress.statUrl) {
+        var uid = watch && watch[1];
+        if (!req) return send.call(this, body);
+        if (req.method === 'POST' && isStatBody(body) && req.path && req.path === progress.statUrl) {
           var info = progress.info;
-          progress.used[req.path] = true;
+          var statUrl = req.path;
+          progress.used[statUrl] = true;
           x.addEventListener(
             'load',
             function () {
               // An earlier episode can finish its post after the next player has started.
-              if (x.__tvfixReq === req && progress.info === info && progress.statUrl === req.path) onStatReply(x);
+              if (x.__tvfixReq === req && progress.info === info && progress.statUrl === statUrl) onStatReply(x);
             },
             { once: true }
           );
-        } else if (watch && onPlayer(watch[1])) {
+        } else if (uid && onPlayer(uid)) {
           latestWatch = req;
           x.addEventListener(
             'load',
             function () {
-              if (x.__tvfixReq === req && latestWatch === req && onPlayer(watch[1])) onWatchReply(x, watch[1]);
+              if (x.__tvfixReq === req && latestWatch === req && uid && onPlayer(uid)) onWatchReply(x, uid);
             },
             { once: true }
           );
@@ -1303,13 +1425,13 @@
       doc.addEventListener(
         'timeupdate',
         function (e) {
-          var v = e.target;
+          var v = /** @type {HTMLVideoElement | null} */ (e.target);
           if (!progress.info || !v || v.tagName !== 'VIDEO') return;
           var now = inCredits(v.currentTime, v.duration, progress.info.castS);
           if (now === progress.credits || !currentVideo(v)) return;
           progress.credits = now;
           if (now) saveProgress(v, 'credits', false);
-          if (progress.info.nextUid) {
+          if (progress.info.nextUid && progress.info.movieId) {
             var map = readFinished();
             if (now) map[progress.info.movieId] = { next: progress.info.nextUid, at: Date.now() };
             else delete map[progress.info.movieId];
@@ -1321,7 +1443,7 @@
       doc.addEventListener(
         'pause',
         function (e) {
-          var v = e.target;
+          var v = /** @type {HTMLVideoElement | null} */ (e.target);
           if (v && v.tagName === 'VIDEO' && !v.ended) saveProgress(v, 'pause', false);
         },
         true
@@ -1376,14 +1498,16 @@
       },
       true
     );
-    if (adapter.fixInputs)
+    var fixInputs = adapter.fixInputs;
+    if (fixInputs) {
       win.addEventListener(
         'focusin',
         function () {
-          adapter.fixInputs(doc);
+          if (fixInputs) fixInputs(doc);
         },
         true
       );
+    }
 
     // Two rules: Chromium below 86 drops a combined rule whole, as it does not know :focus-visible.
     var style = doc.createElement('style');
@@ -1402,7 +1526,8 @@
     win.addEventListener(
       'error',
       function (ev) {
-        dbgSend({ type: 'error', message: ev.message, source: ev.filename, line: ev.lineno, col: ev.colno, stack: ev.error && ev.error.stack });
+        var error = /** @type {{ error?: Error | null }} */ (ev).error;
+        dbgSend({ type: 'error', message: ev.message, source: ev.filename, line: ev.lineno, col: ev.colno, stack: error && error.stack });
       },
       false
     );

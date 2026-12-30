@@ -46,7 +46,7 @@ TV video player ──────────> stream*.asset.filimo.com       (
 
 ```sh
 IRAN_PROXY=http://127.0.0.1:10809 node gateway/server.js   # run it
-node gateway/test.js                                        # tests
+npm test                                                    # tests
 ```
 
 </div>

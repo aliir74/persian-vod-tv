@@ -7,7 +7,9 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tv-install-'));
+/** @param {string} name @param {string} source */
 const command = (name, source) => fs.writeFileSync(path.join(dir, name), '#!/bin/sh\n' + source, { mode: 0o755 });
+/** @param {string} app @param {string} install @param {string} launch @param {string} [script] @param {string} [option] */
 function run(app, install, launch, script = 'tv.sh', option) {
   const trace = path.join(dir, 'commands');
   fs.writeFileSync(trace, '');

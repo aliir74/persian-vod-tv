@@ -1,7 +1,35 @@
-// Tests for gateway/tvfix.js. Run through node gateway/test.js.
+// Tests for gateway/tvfix.js. Run with npm test.
 'use strict';
 const assert = require('assert');
 const T = require('./tvfix');
+
+// The fakes below have only the members a case needs, so they are cast to the real types here.
+/** @template R @param {unknown} fake @returns {R} */
+const as = (fake) => /** @type {R} */ (fake);
+/** @typedef {{ type: string, fn: (event: object) => void, capture?: boolean }} Listener */
+/** @typedef {{ tagName: string, id?: string, textContent?: string, setAttribute(name: string, value: string): void }} FakeNode */
+/** @typedef {{ add(...names: string[]): void, remove(...names: string[]): void, contains?(name: string): boolean }} FakeClasses */
+/**
+ * @typedef {{
+ *   document: {
+ *     querySelectorAll(selector: string): object[], querySelector(selector: string): object | null, getElementById(id: string): null,
+ *     createElement(tag: string): FakeNode, head: { appendChild(el: FakeNode): void }, body: null, activeElement: null, hidden?: boolean,
+ *     documentElement: { contains(el: object): boolean, classList?: FakeClasses },
+ *     addEventListener?(type: string, fn: (event: object) => void): void,
+ *   },
+ *   history: { length: number, back(): void, go(delta: number): void, replaceState?(state: unknown, title: string, url: string): void },
+ *   location: { pathname: string, search: string, origin?: string },
+ *   localStorage?: { getItem(key: string): string | null, setItem?(key: string, value: string): void, removeItem?(key: string): void },
+ *   getComputedStyle(el: { opacity?: string }): object,
+ *   tizen?: Partial<TizenApi>, __tvfix?: Tvfix.Installed, XMLHttpRequest?: unknown, JSON?: JSON, PopStateEvent?: unknown, dispatchEvent?: () => void,
+ *   addEventListener(type: string, fn: (event: object) => void, capture?: boolean): void, MutationObserver: unknown,
+ *   setTimeout(fn: () => void, ms: number): number, clearTimeout(): void, close(): void,
+ *   innerWidth: number, innerHeight: number, scrollX: number, scrollY: number,
+ * }} FakeWin
+ */
+/** @param {FakeWin} win @param {string} site */
+const install = (win, site) => T.install(as(win), site);
+const emptyWin = /** @type {Tvfix.Win} */ (/** @type {unknown} */ ({}));
 
 // Task 2.1: key map and Back decision
 assert.deepStrictEqual(T.KEYS, {
@@ -25,6 +53,7 @@ assert.strictEqual(T.isHome('filimo', '/fa/details/abc', ''), false);
 assert.strictEqual(T.isHome('sheyda', '/', ''), true);
 assert.strictEqual(T.isHome('sheyda', '/watch-list', ''), false);
 
+/** @param {Partial<Tvfix.State>} [over] @returns {Tvfix.State} */
 const st = (over) =>
   Object.assign({ site: 'filimo', pathname: '/fa/details/x', search: '', overlayOpen: false, hasVideo: false, paused: false, fixFocus: false }, over);
 assert.deepStrictEqual(T.keyAction(10009, st({ overlayOpen: true })), { do: 'close-overlay' });
@@ -33,6 +62,7 @@ assert.deepStrictEqual(T.keyAction(10009, st({ pathname: '/fa' })), { do: 'exit'
 assert.deepStrictEqual(T.keyAction(10009, st({ site: 'sheyda', pathname: '/' })), { do: 'exit' });
 assert.deepStrictEqual(T.keyAction(10009, st()), { do: 'back' });
 
+/** @param {Partial<Tvfix.State>} [over] */
 const v = (over) => st(Object.assign({ hasVideo: true }, over));
 assert.deepStrictEqual(T.keyAction(10252, v({ paused: true })), { do: 'play' });
 assert.deepStrictEqual(T.keyAction(10252, v({ paused: false })), { do: 'pause' });
@@ -45,6 +75,7 @@ for (const code of [10252, 415, 19, 413, 412, 417]) {
   assert.deepStrictEqual(T.keyAction(code, st({ hasVideo: false })), { do: 'swallow' }, `media key ${code} without video`);
 }
 
+/** @type {Record<string, Tvfix.Dir>} */
 const dirs = { 37: 'left', 38: 'up', 39: 'right', 40: 'down' };
 // The arrow fallback only works in the player or an open menu/dialog, where controls were
 // unreachable. On browse pages the site's own navigation keeps every arrow (found on the TV,
@@ -75,6 +106,7 @@ assert.strictEqual(T.keyAction(65, st()), null, 'other keys are not touched');
 // timeline was out of reach. Bar hidden: Left/Right seek and stay in scrub mode until Up, Down or
 // OK hand the keys back; with the bar (or the skip prompt) on screen, the player keeps them.
 {
+  /** @param {Partial<Tvfix.State>} [over] */
   const sp = (over) =>
     st(Object.assign({ site: 'sheyda', pathname: '/w/x', hasVideo: true, scrub: true, seekable: true, controlsShown: false, scrubbing: false }, over));
   assert.deepStrictEqual(T.keyAction(39, sp()), { do: 'scrub', delta: 1 }, 'Right with the bar hidden');
@@ -101,7 +133,9 @@ assert.strictEqual(T.seekTarget(95, 100, 10), 100);
 assert.strictEqual(T.seekTarget(50, NaN, 10), 60);
 assert.strictEqual(T.seekTarget(50, 100, -10), 40);
 {
+  /** @param {Partial<Tvfix.Player>} [over] */
   const fakeVideo = (over) => {
+    /** @type {string[]} */
     const calls = [];
     return Object.assign(
       {
@@ -109,7 +143,7 @@ assert.strictEqual(T.seekTarget(50, 100, -10), 40);
         paused: false,
         currentTime: 50,
         duration: 100,
-        play() {
+        async play() {
           calls.push('play');
         },
         pause() {
@@ -147,6 +181,7 @@ assert.deepStrictEqual(T.exitPlan({ hasTizen: false, navIndex: undefined, histor
 
 // Task 2.3: spatial pick and fallback decision
 {
+  /** @param {number} left @param {number} top @param {number} right @param {number} bottom */
   const r = (left, top, right, bottom) => ({ left, top, right, bottom });
   const grid = [r(0, 0, 10, 10), r(20, 0, 30, 10), r(0, 20, 10, 30), r(20, 20, 30, 30)];
   assert.strictEqual(T.nextFocus(grid[0], grid, 'right'), 1);
@@ -168,15 +203,22 @@ assert.strictEqual(T.shouldFallback({}), true);
 // position on screen, using Filimo's own classes (activeItem, activeRow, lastActive).
 {
   const mk = () => {
+    /** @param {string[]} init */
     const cls = (init) => {
       const set = new Set(init);
-      return { add: (...c) => c.forEach((x) => set.add(x)), remove: (...c) => c.forEach((x) => set.delete(x)), contains: (c) => set.has(c), set };
+      return {
+        add: (/** @type {string[]} */ ...c) => c.forEach((x) => set.add(x)),
+        remove: (/** @type {string[]} */ ...c) => c.forEach((x) => set.delete(x)),
+        contains: (/** @type {string} */ c) => set.has(c),
+        set,
+      };
     };
     // two rows: row p = keys at (0,0) (60,0) / (0,60); row e = key at (0,120)
     const rows = [
       { name: 'p', classList: cls([]) },
       { name: 'e', classList: cls([]) },
     ];
+    /** @param {number} row @param {number} x @param {number} y @param {string} t */
     const key = (row, x, y, t) => ({
       t,
       row,
@@ -187,10 +229,12 @@ assert.strictEqual(T.shouldFallback({}), true);
     const keys = [key(0, 60, 0, 'a'), key(0, 0, 0, 'b'), key(0, 60, 60, 'c'), key(1, 60, 120, 'd')];
     rows[0].classList.add('activeRow');
     keys[0].classList.add('activeItem', 'lastActive');
-    const doc = { querySelector: (sel) => (sel === '.activeItem' ? keys.find((k) => k.classList.contains('activeItem')) || null : null) };
+    const doc = { querySelector: (/** @type {string} */ sel) => (sel === '.activeItem' ? keys.find((k) => k.classList.contains('activeItem')) || null : null) };
     return { rows, keys, doc };
   };
   const nav = T.ADAPTERS.filimo.keyboardNav;
+  assert.ok(nav);
+  /** @param {ReturnType<typeof mk>['keys'][number]} k */
   const rowOf = (k) => k.parentRow;
   let t = mk();
   assert.strictEqual(nav(t.doc, 'left', t.keys, rowOf), 'moved');
@@ -231,13 +275,15 @@ assert.strictEqual(T.shouldFallback({}), true);
       blurred += 1;
     },
   };
-  const doc = { getElementById: (id) => (id === 'searchInput' ? input : null), activeElement: input };
-  T.ADAPTERS.filimo.fixInputs(doc);
+  const { fixInputs } = T.ADAPTERS.filimo;
+  assert.ok(fixInputs);
+  const doc = { getElementById: (/** @type {string} */ id) => (id === 'searchInput' ? input : null), activeElement: input };
+  fixInputs(as(doc));
   assert.strictEqual(input.readOnly, true, 'Filimo search box is read-only');
   assert.strictEqual(blurred, 1, 'and loses focus so the keyboard closes');
-  T.ADAPTERS.filimo.fixInputs(doc);
+  fixInputs(as(doc));
   assert.strictEqual(blurred, 1, 'second run changes nothing');
-  T.ADAPTERS.filimo.fixInputs({ getElementById: () => null, activeElement: null });
+  fixInputs(as({ getElementById: () => null, activeElement: null }));
   assert.strictEqual(T.ADAPTERS.sheyda.fixInputs, undefined, 'Sheyda has no text field');
 }
 // Filimo series page (Ali, 2026-12-03, 2026-12-06): the top button and the focused tile named
@@ -260,6 +306,7 @@ assert.strictEqual(T.shouldFallback({}), true);
   assert.strictEqual(T.pageEpisode('GfjX5', uids, 'قهوه تلخ - فصل ۱ قسمت ۲۳', titles), 1, 'the page uid wins');
   assert.strictEqual(T.pageEpisode('29454', uids, 'قهوه تلخ - فصل ۱ قسمت ۲۶', titles), 2, 'series uid: match the title numbers');
   assert.strictEqual(T.pageEpisode('29454', uids, 'قهوه تلخ', titles), -1);
+  /** @param {string} p */
   const u = (p) => 'http://192.168.1.74:8090' + p;
   assert.strictEqual(T.playerBackSteps([u('/fa'), u('/fa/m/FNl6W'), u('/fa/w/FNl6W'), u('/fa/w/x24'), u('/fa/w/GfjX5')], 4), 3, 'skip the NextEpisode run');
   assert.strictEqual(T.playerBackSteps([u('/fa'), u('/fa/m/FNl6W'), u('/fa/w/FNl6W')], 2), 1);
@@ -273,9 +320,14 @@ assert.strictEqual(T.shouldFallback({}), true);
   assert.strictEqual(T.rowOffset(20, 313, 102, 1834), '-5947px', 'the middle still leaves a preceding tile');
   assert.strictEqual(T.rowOffset(1, 417, 2, 800), '-417px', 'when only one fits, show the focused tile');
   // moveActive is the class move keyboardNav uses, shared with the restore.
+  /** @param {string[]} init */
   const cls = (init) => {
     const set = new Set(init);
-    return { add: (...c) => c.forEach((x) => set.add(x)), remove: (...c) => c.forEach((x) => set.delete(x)), contains: (c) => set.has(c) };
+    return {
+      add: (/** @type {string[]} */ ...c) => c.forEach((x) => set.add(x)),
+      remove: (/** @type {string[]} */ ...c) => c.forEach((x) => set.delete(x)),
+      contains: (/** @type {string} */ c) => set.has(c),
+    };
   };
   const top = { classList: cls(['activeRow']) };
   const row = { classList: cls([]) };
@@ -289,10 +341,13 @@ assert.strictEqual(T.shouldFallback({}), true);
   assert.ok(!tiles[0].classList.contains('lastActive'), 'one lastActive per row');
   assert.ok(row.classList.contains('activeRow') && !top.classList.contains('activeRow'), 'row focus moves');
   assert.ok(!btn.classList.contains('activeItem') && btn.classList.contains('lastActive'), 'the button keeps its place for Up');
-  const isEp = (t) => T.ADAPTERS.filimo.episodes.episode.test(t);
+  const { episodes } = T.ADAPTERS.filimo;
+  assert.ok(episodes);
+  /** @param {string} t */
+  const isEp = (t) => episodes.episode.test(t);
   assert.ok(isEp('فصل 1 قسمت 21Ghahve Ye Talkh S01E...') && isEp('قسمت ۲۱'), 'episode tiles count');
   assert.ok(!isEp('The Red and the Black') && !isEp('قهوه تلخ'), 'a film recommendation does not (review R2)');
-  assert.ok(T.ADAPTERS.filimo.episodes.page.test('/fa/m/29454') && !T.ADAPTERS.filimo.episodes.page.test('/fa/w/tFgfK'), 'series pages only');
+  assert.ok(episodes.page.test('/fa/m/29454') && !episodes.page.test('/fa/w/tFgfK'), 'series pages only');
 }
 // Found in review (PR #1): Back with Filimo's subtitle menu open left the player.
 {
@@ -300,28 +355,28 @@ assert.strictEqual(T.shouldFallback({}), true);
   assert.strictEqual(f.overlay[0], '#subtitle-menu', 'the subtitle menu counts as an open overlay');
   let clicks = 0;
   f.closeOverlay(
-    {
+    as({
       id: 'subtitle-menu',
       classList: { contains: () => false },
       click() {
         clicks += 1;
       },
-    },
-    {}
+    }),
+    emptyWin
   );
   assert.strictEqual(clicks, 1, 'Back closes it with a click on its backdrop');
   let lock = true;
   f.closeOverlay(
-    {
+    as({
       id: '',
       classList: {
-        contains: (c) => c === 'vjs-lock-showing' && lock,
+        contains: (/** @type {string} */ c) => c === 'vjs-lock-showing' && lock,
         remove: () => {
           lock = false;
         },
       },
-    },
-    {}
+    }),
+    emptyWin
   );
   assert.strictEqual(lock, false, 'video.js menus still close the default way');
 }
@@ -332,55 +387,61 @@ assert.strictEqual(T.shouldFallback({}), true);
   assert.strictEqual(s.closeText, 'بستن', 'a visible Close button counts as an open overlay');
   let clicks = 0;
   s.closeOverlay(
-    {
+    as({
       tagName: 'BUTTON',
       textContent: ' بستن ',
       classList: { contains: () => false },
       click() {
         clicks += 1;
       },
-    },
-    {}
+    }),
+    emptyWin
   );
   assert.strictEqual(clicks, 1, "Back clicks the dialog's own Close button");
 }
 // Found on the TV (Filimo player, 2026-12-02): the fallback stopped on the time labels, the
 // progress bar and the text span inside a button. Only things that do something on Enter count.
+/** @param {string} className @param {string} [tagName] */
 const el = (className, tagName) => ({ className, tagName: tagName || 'DIV' });
 assert.strictEqual(T.isTarget(el('vjs-remaining-time vjs-time-control vjs-control')), false, 'time label');
 assert.strictEqual(T.isTarget(el('vjs-current-time vjs-time-control vjs-control')), false, 'time label');
 assert.strictEqual(T.isTarget(el('vjs-progress-control vjs-control')), false, 'progress bar (media keys seek)');
 assert.strictEqual(T.isTarget(el('vjs-control-text', 'SPAN')), false, 'text inside a button');
-assert.strictEqual(T.isTarget({ parentElement: { closest: () => ({ tagName: 'BUTTON' }) } }), false, 'nested icons do not take focus');
+assert.strictEqual(T.isTarget(as({ parentElement: { closest: () => ({ tagName: 'BUTTON' }) } })), false, 'nested icons do not take focus');
 assert.strictEqual(T.isTarget(el('fullscreen action-bar-button', 'BUTTON')), true, 'player button');
 assert.strictEqual(T.isTarget(el('vjs-play-control vjs-control vjs-button', 'BUTTON')), true, 'play button');
 assert.strictEqual(T.isTarget(el('backButton')), true, 'site button div');
-const inProgress = { className: 'vjs-progress-holder vjs-slider', tagName: 'DIV', closest: (sel) => (sel === '.vjs-progress-control' ? {} : null) };
-assert.strictEqual(T.isTarget(inProgress), false, 'anything inside the progress bar');
-assert.strictEqual(T.isTarget({ className: 'x', tagName: 'BUTTON', closest: () => null }), true, 'closest() finding nothing keeps it');
+const inProgress = {
+  className: 'vjs-progress-holder vjs-slider',
+  tagName: 'DIV',
+  closest: (/** @type {string} */ sel) => (sel === '.vjs-progress-control' ? {} : null),
+};
+assert.strictEqual(T.isTarget(as(inProgress)), false, 'anything inside the progress bar');
+assert.strictEqual(T.isTarget(as({ className: 'x', tagName: 'BUTTON', closest: () => null })), true, 'closest() finding nothing keeps it');
 assert.strictEqual(T.shouldFallback({ classMutations: 2, activeChanged: false, scrolled: false }), false);
 assert.strictEqual(T.shouldFallback({ classMutations: 0, activeChanged: true, scrolled: false }), false);
 assert.strictEqual(T.shouldFallback({ classMutations: 0, activeChanged: false, scrolled: true }), false);
 
 // Task 2.4: install() with a fake browser window
+/** @param {string} pathname @param {boolean} withTizen */
 function fakeWin(pathname, withTizen) {
+  /** @type {{ listeners: Listener[], timers: { fn: () => void, ms: number }[], back: number, go: number[], exit: number, registered: string[], close: number, appended: FakeNode[] }} */
   const calls = { listeners: [], timers: [], back: 0, go: [], exit: 0, registered: [], close: 0, appended: [] };
+  /** @type {FakeWin['document']} */
   const doc = {
     querySelectorAll: () => [],
     querySelector: () => null,
     getElementById: () => null,
     createElement: (tag) => ({
       tagName: tag,
-      attrs: {},
-      setAttribute(k, v) {
-        this.attrs[k] = v;
-      },
+      setAttribute() {},
     }),
     head: { appendChild: (el) => calls.appended.push(el) },
     documentElement: { contains: () => false },
     body: null,
     activeElement: null,
   };
+  /** @type {FakeWin} */
   const win = {
     document: doc,
     addEventListener: (type, fn, capture) => calls.listeners.push({ type, fn, capture }),
@@ -393,9 +454,6 @@ function fakeWin(pathname, withTizen) {
     },
     getComputedStyle: () => ({ cursor: 'auto', display: 'block', visibility: 'visible' }),
     MutationObserver: class {
-      constructor(fn) {
-        this.fn = fn;
-      }
       observe() {}
       disconnect() {}
       takeRecords() {
@@ -430,6 +488,7 @@ function fakeWin(pathname, withTizen) {
   }
   return { win, calls };
 }
+/** @param {{ listeners: Listener[] }} calls @param {number} keyCode @param {string} [type] */
 const press = (calls, keyCode, type = 'keydown') => {
   const ev = {
     keyCode,
@@ -466,7 +525,7 @@ const press = (calls, keyCode, type = 'keydown') => {
   };
   win.document.documentElement.contains = () => true;
   win.document.querySelectorAll = (sel) => (!open ? [] : sel === 'video' ? [video] : sel.includes('e-close-') ? [close] : []);
-  T.install(win, 'namava');
+  install(win, 'namava');
   assert.strictEqual(press(calls, 37).stopped, 0, 'let Namava handle arrows');
   press(calls, 19);
   assert.ok(video.paused, 'pause reaches the smaller trailer');
@@ -486,6 +545,7 @@ const press = (calls, keyCode, type = 'keydown') => {
 }
 {
   const { win, calls } = fakeWin('/w/1', false);
+  /** @type {Set<string>} */
   const classes = new Set();
   win.document.documentElement.classList = {
     add(c) {
@@ -495,16 +555,18 @@ const press = (calls, keyCode, type = 'keydown') => {
       classes.delete(c);
     },
   };
+  /** @param {number} left @param {number} top @param {number} width @param {number} height */
   const rect = (left, top, width, height) => ({ left, top, right: left + width, bottom: top + height, width, height });
+  /** @type {{ opacity: string, parentElement?: object }} */
   const panel = { opacity: '0' };
   const button = { tagName: 'BUTTON', textContent: 'Quality', parentElement: panel, getBoundingClientRect: () => rect(1200, 880, 100, 64) };
-  const player = { querySelectorAll: (sel) => (sel === 'button' ? [button] : []) };
+  const player = { querySelectorAll: (/** @type {string} */ sel) => (sel === 'button' ? [button] : []) };
   panel.parentElement = player;
   let video = { parentElement: player, currentTime: 120, duration: 1800, getBoundingClientRect: () => rect(0, 0, 1920, 1080) };
   win.document.documentElement.contains = (el) => el === video || el === button || el === player;
   win.document.querySelectorAll = (sel) => (sel === 'video' ? [video] : sel === 'button' ? [button] : []);
   win.getComputedStyle = (el) => ({ opacity: el.opacity || '1', visibility: 'visible', display: 'block' });
-  const tv = T.install(win, 'sheyda');
+  const tv = install(win, 'sheyda');
   assert.strictEqual(tv.readState().controlsShown, false, 'an opacity-zero controls panel is hidden');
   for (let i = 0; i < 4; i++) press(calls, 39);
   assert.strictEqual(video.currentTime, 180, 'holding advances 10 + 10 + 10 + 30');
@@ -523,7 +585,9 @@ const press = (calls, keyCode, type = 'keydown') => {
 }
 {
   const { win, calls } = fakeWin('/w/1', false);
+  /** @type {string | undefined} */
   let clicked;
+  /** @type {(name: string, left: number) => { parentElement?: object, [member: string]: unknown }} */
   const option = (name, left) => ({
     tagName: 'BUTTON',
     textContent: name,
@@ -538,14 +602,16 @@ const press = (calls, keyCode, type = 'keydown') => {
   const quality = option('720p', 1100);
   const close = option('بستن', 700);
   let open = true;
-  const menu = { querySelectorAll: () => [quality, close], contains: (el) => el === quality || el === close };
+  const menu = { querySelectorAll: () => [quality, close], contains: (/** @type {object} */ el) => el === quality || el === close };
   close.parentElement = quality.parentElement = menu;
   win.document.documentElement.contains = (el) => el === play || (open && menu.contains(el));
   win.document.querySelectorAll = (sel) => (sel.includes('button') ? (open ? [play, quality, close] : [play]) : []);
-  const tv = T.install(win, 'sheyda');
+  const tv = install(win, 'sheyda');
   function arrow() {
     press(calls, 39);
-    return calls.timers.at(-1).fn;
+    const timer = calls.timers.at(-1);
+    assert.ok(timer);
+    return timer.fn;
   }
   const delayed = arrow();
   open = false;
@@ -561,6 +627,7 @@ const press = (calls, keyCode, type = 'keydown') => {
 }
 {
   const { win, calls } = fakeWin('/fa/m/show', false);
+  /** @param {string} id @param {number} part */
   const tile = (id, part) => ({ textContent: 'فصل ۱ قسمت ' + part, getAttribute: () => '/fa/w/' + id, querySelector: () => null, closest: () => null });
   const tiles = [tile('first', 1), tile('second', 2)];
   win.document.querySelectorAll = (sel) => (sel.includes('.videoItem') ? tiles : []);
@@ -571,13 +638,13 @@ const press = (calls, keyCode, type = 'keydown') => {
   };
   win.PopStateEvent = class {};
   win.dispatchEvent = () => {};
-  T.install(win, 'filimo');
+  install(win, 'filimo');
   for (const t of calls.timers) if (t.ms === 600) t.fn();
   assert.strictEqual(win.location.pathname, '/fa/m/second', 'a series URL can show a finished episode by title');
 }
 {
   const { win, calls } = fakeWin('/fa/details/x', false);
-  T.install(win, 'filimo');
+  install(win, 'filimo');
   const kd = calls.listeners.filter((l) => l.type === 'keydown');
   const ku = calls.listeners.filter((l) => l.type === 'keyup');
   assert.strictEqual(kd.length, 1, 'one keydown listener');
@@ -585,10 +652,10 @@ const press = (calls, keyCode, type = 'keydown') => {
   assert.strictEqual(kd[0].capture, true, 'keydown in capture phase');
   assert.strictEqual(ku[0].capture, true, 'keyup in capture phase');
   const n = calls.listeners.length;
-  T.install(win, 'filimo');
+  install(win, 'filimo');
   assert.strictEqual(calls.listeners.length, n, 'second install adds nothing');
   assert.strictEqual(typeof win.__tvfix, 'object');
-  assert.strictEqual(win.__tvfix.site, 'filimo');
+  assert.strictEqual(win.__tvfix?.site, 'filimo');
 
   const back = press(calls, 10009);
   assert.strictEqual(calls.back, 1, 'Back off home goes back once');
@@ -606,7 +673,7 @@ const press = (calls, keyCode, type = 'keydown') => {
 }
 {
   const { win, calls } = fakeWin('/fa', true);
-  T.install(win, 'filimo');
+  install(win, 'filimo');
   assert.deepStrictEqual(calls.registered, ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaRewind', 'MediaFastForward']);
   const ev = press(calls, 10009);
   assert.strictEqual(calls.exit, 1, 'Back on home exits through tizen');
@@ -615,42 +682,54 @@ const press = (calls, keyCode, type = 'keydown') => {
 }
 {
   const { win, calls } = fakeWin('/', false);
-  T.install(win, 'sheyda');
+  install(win, 'sheyda');
   const style = calls.appended.find((el) => el.tagName === 'style');
+  const css = String(style?.textContent);
   assert.ok(style && style.id === 'tvfix-style', 'focus ring style added');
-  assert.ok(/\[data-tvfix-focus\]\s*\{[^}]*outline: 4px solid #fff !important/.test(style.textContent), 'tvfix focus rule');
-  assert.ok(/(^|\})\s*:focus-visible\s*\{/.test(style.textContent), ':focus-visible is its own rule');
-  assert.ok(/\[data-tvfix-scrub\]\s*\{[^}]*outline: 4px solid #fff/.test(style.textContent), 'timeline ring while scrubbing');
-  assert.ok(/html\.tvfix-scrubbing button\s*\{\s*border-color: transparent !important/.test(style.textContent), 'one ring while scrubbing');
+  assert.ok(/\[data-tvfix-focus\]\s*\{[^}]*outline: 4px solid #fff !important/.test(css), 'tvfix focus rule');
+  assert.ok(/(^|\})\s*:focus-visible\s*\{/.test(css), ':focus-visible is its own rule');
+  assert.ok(/\[data-tvfix-scrub\]\s*\{[^}]*outline: 4px solid #fff/.test(css), 'timeline ring while scrubbing');
+  assert.ok(/html\.tvfix-scrubbing button\s*\{\s*border-color: transparent !important/.test(css), 'one ring while scrubbing');
   // Ali's pick (2026-12-02, option B): Sheyda text 125% (16px root to 20px), side-menu labels on one line.
-  assert.ok(/html\s*\{\s*font-size:\s*20px !important/.test(style.textContent), 'Sheyda root font is 20px');
-  assert.ok(/nav a, nav a \*\s*\{\s*white-space:\s*nowrap !important/.test(style.textContent), 'Sheyda menu labels stay on one line');
+  assert.ok(/html\s*\{\s*font-size:\s*20px !important/.test(css), 'Sheyda root font is 20px');
+  assert.ok(/nav a, nav a \*\s*\{\s*white-space:\s*nowrap !important/.test(css), 'Sheyda menu labels stay on one line');
 }
 {
   const { win, calls } = fakeWin('/fa', false);
-  T.install(win, 'filimo');
+  install(win, 'filimo');
   const style = calls.appended.find((el) => el.tagName === 'style');
-  assert.ok(!/html\s*\{[^}]*font-size/.test(style.textContent), 'Filimo page text size untouched');
+  const css = String(style?.textContent);
+  assert.ok(!/html\s*\{[^}]*font-size/.test(css), 'Filimo page text size untouched');
 }
 
 // Task 1.6: debug client (only when the gateway answers /__dbg/cmd)
 {
+  /** @type {FakeXHR[]} */
   const xhrs = [];
-  function FakeXHR() {
-    this.headers = {};
-    xhrs.push(this);
+  class FakeXHR {
+    method = '';
+    url = '';
+    body = '';
+    status = 0;
+    responseText = '';
+    onload() {}
+    constructor() {
+      xhrs.push(this);
+    }
+    /** @param {string} method @param {string} url */
+    open(method, url) {
+      this.method = method;
+      this.url = url;
+    }
+    setRequestHeader() {}
+    /** @param {string} body */
+    send(body) {
+      this.body = body;
+    }
   }
-  FakeXHR.prototype.open = function (method, url) {
-    this.method = method;
-    this.url = url;
-  };
-  FakeXHR.prototype.setRequestHeader = function (k, v) {
-    this.headers[k] = v;
-  };
-  FakeXHR.prototype.send = function (body) {
-    this.body = body;
-  };
+  /** @param {FakeXHR | undefined} x @param {number} status @param {string} text */
   const answer = (x, status, text) => {
+    assert.ok(x);
     x.status = status;
     x.responseText = text;
     x.onload();
@@ -661,7 +740,7 @@ const press = (calls, keyCode, type = 'keydown') => {
     const { win, calls } = fakeWin('/', false);
     win.XMLHttpRequest = FakeXHR;
     xhrs.length = 0;
-    T.install(win, 'sheyda');
+    install(win, 'sheyda');
     const probe = xhrs.find((x) => x.url === '/__dbg/cmd');
     assert.ok(probe && probe.method === 'GET', 'probes /__dbg/cmd once at install');
     const timersBefore = calls.timers.length;
@@ -676,7 +755,7 @@ const press = (calls, keyCode, type = 'keydown') => {
     win.XMLHttpRequest = FakeXHR;
     win.JSON = JSON;
     xhrs.length = 0;
-    T.install(win, 'sheyda');
+    install(win, 'sheyda');
     const probe = xhrs.find((x) => x.url === '/__dbg/cmd');
     answer(
       probe,
@@ -686,12 +765,13 @@ const press = (calls, keyCode, type = 'keydown') => {
         { id: 'b', js: 'throw new Error("boom")' },
       ])
     );
+    /** @returns {{ id?: string, type?: string, ok?: boolean, value?: string, error?: string, code?: number, action?: string | null, defaultPrevented?: boolean }[]} */
     const reports = () => xhrs.filter((x) => x.url === '/__dbg/report' && x.method === 'POST').map((x) => JSON.parse(x.body));
     const a = reports().find((r) => r.id === 'a');
-    assert.deepStrictEqual([a.ok, a.value], [true, '42']);
+    assert.deepStrictEqual([a?.ok, a?.value], [true, '42']);
     const b = reports().find((r) => r.id === 'b');
-    assert.strictEqual(b.ok, false);
-    assert.match(b.error, /boom/);
+    assert.strictEqual(b?.ok, false);
+    assert.match(String(b?.error), /boom/);
     const poll = calls.timers.find((t) => t.ms === 1000);
     assert.ok(poll, 'polls every second when on');
     poll.fn();
@@ -730,7 +810,7 @@ const press = (calls, keyCode, type = 'keydown') => {
   const body = T.statBody({ movieId: 'ep7', movieType: 'serial', frmId: 12 }, { time: 600, buffered: 630, paused: true });
   assert.ok(T.isStatBody(body), 'our body reads as a stat post');
   const params = new URLSearchParams(body);
-  assert.deepStrictEqual(JSON.parse(params.get('data[user_stat]')), [
+  assert.deepStrictEqual(JSON.parse(String(params.get('data[user_stat]'))), [
     { current_buffer_length: 630, current_player_time: 600, playing_buffer_time: 0, current_state: 'pause', playertype: 'vjs' },
   ]);
   assert.deepStrictEqual([params.get('movie_id'), params.get('movie_type'), params.get('frm-id')], ['ep7', 'serial', '12']);
@@ -742,7 +822,7 @@ const press = (calls, keyCode, type = 'keydown') => {
   assert.strictEqual(T.nextUnwatched(fin, 'e34'), null, 'an unfinished episode stays');
   assert.strictEqual(T.nextUnwatched(fin, 'loop'), null, 'a loop ends');
   assert.strictEqual(
-    T.nextUnwatched({ a: { next: 'b' }, b: { next: 'c' }, c: { next: 'b' } }, 'a'),
+    T.nextUnwatched({ a: { next: 'b', at: 1 }, b: { next: 'c', at: 2 }, c: { next: 'b', at: 3 } }, 'a'),
     null,
     'a chain that enters a cycle has no unwatched episode'
   );
@@ -760,9 +840,12 @@ const press = (calls, keyCode, type = 'keydown') => {
 // Delayed replies and videos left behind by the previous page must not write a different
 // episode's resume time. Exercise the installed handlers, including the real XHR wrappers.
 {
-  const { win, calls } = fakeWin('/fa/w/ep1', false);
+  const { win } = fakeWin('/fa/w/ep1', false);
+  /** @type {Xhr[]} */
   const requests = [];
+  /** @type {Record<string, string>} */
   const store = {};
+  /** @type {Record<string, (event: object) => void>} */
   const events = {};
   const video = {
     tagName: 'VIDEO',
@@ -773,7 +856,7 @@ const press = (calls, keyCode, type = 'keydown') => {
   };
   win.location.origin = 'http://gw';
   win.localStorage = {
-    getItem: (k) => store[k],
+    getItem: (k) => store[k] ?? null,
     setItem: (k, v) => {
       store[k] = v;
     },
@@ -784,28 +867,42 @@ const press = (calls, keyCode, type = 'keydown') => {
   };
   win.document.documentElement.contains = (el) => el === video;
   win.document.querySelectorAll = (sel) => (sel === 'video' ? [video] : []);
-  win.XMLHttpRequest = class {
+  class Xhr {
+    method = '';
+    url = '';
+    body = '';
+    status = 0;
+    /** @type {unknown} */
+    response = null;
+    /** @type {() => void} */
+    load = () => {};
+    /** @param {string} method @param {string} url */
     open(method, url) {
       this.method = method;
       this.url = url;
     }
+    /** @param {'load'} type @param {() => void} fn */
     addEventListener(type, fn) {
       this[type] = fn;
     }
     setRequestHeader() {}
-    send(body) {
+    /** @param {string} [body] */
+    send(body = '') {
       this.body = body;
       requests.push(this);
     }
+    /** @param {unknown} response */
     answer(response) {
       this.response = response;
       this.status = 200;
       this.load();
     }
-  };
-  const p = T.install(win, 'filimo').progress;
+  }
+  win.XMLHttpRequest = Xhr;
+  const p = install(win, 'filimo').progress;
+  /** @param {string} uid */
   function watch(uid) {
-    const x = new win.XMLHttpRequest();
+    const x = new Xhr();
     x.open('GET', '/__w/partner/TV/watch/uid/' + uid);
     x.send();
     return () =>
@@ -818,6 +915,7 @@ const press = (calls, keyCode, type = 'keydown') => {
       });
   }
   const posts = () => requests.filter((r) => r.method === 'POST');
+  /** @returns {Tvfix.Finished} */
   const finished = () => JSON.parse(store['tvfix.finished'] || '{}');
   watch('ep1')();
   events.pause({ target: video });
@@ -828,7 +926,7 @@ const press = (calls, keyCode, type = 'keydown') => {
   posts()[0].answer({ visitpost: { type: 'success', formAction: '/stat/ep1/again' } });
   assert.strictEqual(p.statUrl, '/__w/stat/ep2', 'late progress reply cannot replace the new post URL');
   late();
-  assert.strictEqual(p.info.movieId, 'ep2', 'late watch reply cannot switch episodes');
+  assert.strictEqual(p.info?.movieId, 'ep2', 'late watch reply cannot switch episodes');
   const preview = { ...video, currentTime: 999 };
   events.pause({ target: preview });
   events.timeupdate({ target: preview });
@@ -838,6 +936,7 @@ const press = (calls, keyCode, type = 'keydown') => {
   events.timeupdate({ target: video });
   assert.strictEqual(finished().ep2.next, 'ep2-next');
   const creditPost = posts().at(-1);
+  assert.ok(creditPost);
   assert.strictEqual(creditPost.url, 'http://gw/__w/stat/ep2');
   creditPost.answer({ visitpost: { type: 'success', formAction: '/stat/ep2/again' } });
   assert.strictEqual(p.statUrl, '/__w/stat/ep2/again', 'current episode still advances the post URL');
@@ -845,12 +944,12 @@ const press = (calls, keyCode, type = 'keydown') => {
   events.timeupdate({ target: video });
   assert.deepStrictEqual(finished(), {}, 'rewinding out of the credits keeps this episode resumable');
   events.pause({ target: video });
-  assert.strictEqual(posts().at(-1).url, 'http://gw/__w/stat/ep2/again');
+  assert.strictEqual(posts().at(-1)?.url, 'http://gw/__w/stat/ep2/again');
   win.document.hidden = true;
   win.document.querySelector = (sel) => (sel === 'video' ? video : null);
   video.getBoundingClientRect = () => ({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 });
   video.currentTime = 307;
-  events.visibilitychange();
+  events.visibilitychange({});
   assert.strictEqual(posts().length, 4, 'TV standby can save the player after it loses its layout');
   win.location.pathname = '/fa/m/ep2';
   video.currentTime = 980;
